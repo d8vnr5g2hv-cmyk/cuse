@@ -1,0 +1,134 @@
+/**
+ * cuse — GAS（Claude連携）
+ * スクリプトプロパティ：
+ *   CLAUDE_API_KEY … AnthropicのAPIキー（必須）
+ *   APP_TOKEN      … アプリと合わせる合言葉（必須・好きな文字列）
+ *   CAP_YEN        … 月の上限（円）。なければ1000
+ *   USD_JPY        … ドル円レート。なければ155
+ *   MODEL_CHAT     … 会話用モデル。なければ claude-sonnet-5-5
+ *   MODEL_LIGHT    … 日記の返事用モデル。なければ claude-haiku-5-5
+ */
+const P = PropertiesService.getScriptProperties();
+const PRICE = { // ドル / 100万トークン（入力, 出力）
+  'claude-sonnet-5-5': [2, 10],
+  'claude-haiku-5-5': [0.10, 0.50],
+};
+
+function doPost(e) {
+  let res;
+  try {
+    const req = JSON.parse(e.postData.contents);
+    if (!P.getProperty('APP_TOKEN') || req.token !== P.getProperty('APP_TOKEN')) throw new Error('合言葉が違います');
+    if (req.mode === 'ping') res = { ok: true, usedYen: usedYen_(), capYen: capYen_() };
+    else if (req.mode === 'chat') res = chat_(req);
+    else if (req.mode === 'diary') res = diary_(req);
+    else throw new Error('unknown mode');
+  } catch (err) {
+    res = { ok: false, error: String(err.message || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return ContentService.createTextOutput('cuse GAS is running').setMimeType(ContentService.MimeType.TEXT);
+}
+
+// ===== 会話（返事＋記録の自動振り分け） =====
+function chat_(req) {
+  const today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd(E) HH:mm');
+  const system = [
+    `あなたは「${req.name}」として、ユーザー（先生）とスマホアプリのチャットで話します。`,
+    `【キャラクター】${req.persona}`,
+    `【先生について】${req.profile}`,
+    `【いまの状況】\n${req.context}`,
+    `【現在日時】${today}（日本時間）`,
+    '【話し方のルール】',
+    '- キャラクターの口調と性格を必ず守る。説明口調やAIらしい言い回しはしない。',
+    '- 返事は1〜3文、チャットらしく短く。絵文字は使わない（☆などの記号はキャラに合えば可）。',
+    '- 状況（予定・やること・記録・天気）を自然に踏まえて、先生のことをよく見ている感じを出す。',
+    '- 恋愛的な発言はしない。',
+    '【記録の自動振り分け】',
+    '先生のメッセージに記録すべき内容があれば actions に入れる。なければ空配列。迷ったら入れない。',
+    '- 予定（日時がある出来事）: {"type":"event_add","title":"歯医者","date":"YYYY-MM-DD","time":"HH:MM"}（時刻不明なら time は ""）',
+    '- やること（期限やいつかやる作業）: {"type":"todo_add","text":"書類を出す","due":"YYYY-MM-DD または null","repeat": null か {"days":2} か {"weekly":1}（0=日〜6=土）}',
+    '- 行動の記録（起きた・寝る・食べた・ジム等）: {"type":"log_add","kind":"wake|sleep|meal|act","text":"ラーメン","time":"HH:MM（言及なければ現在時刻）","meal":"自炊|外食|出前|"}',
+    '- 支出: {"type":"money_add","text":"マック","amount":800,"cat":"食費|外食|日用品|交通|娯楽|交際|固定費|その他"}',
+    '- やることの完了: {"type":"todo_done","match":"やることの文の一部"}',
+    '日付は現在日時から計算して YYYY-MM-DD で書く。',
+    '【出力】次のJSONだけを出力する。前後に文章を書かない。',
+    '{"reply":"キャラとしての返事","actions":[]}',
+  ].join('\n');
+  const messages = [];
+  (req.history || []).forEach(m => {
+    const role = m.role === 'user' ? 'user' : 'assistant';
+    if (messages.length && messages[messages.length - 1].role === role) messages[messages.length - 1].content += '\n' + m.text;
+    else messages.push({ role, content: m.text });
+  });
+  while (messages.length && messages[0].role !== 'user') messages.shift();
+  const userText = req.quick ? `（ひとこと記録）${req.text}` : req.text;
+  if (messages.length && messages[messages.length - 1].role === 'user') messages[messages.length - 1].content += '\n' + userText;
+  else messages.push({ role: 'user', content: userText });
+
+  const out = callClaude_(model_('MODEL_CHAT', 'claude-sonnet-5-5'), system, messages, 700);
+  const j = parseJson_(out);
+  return { ok: true, reply: String(j.reply || out).slice(0, 600), actions: Array.isArray(j.actions) ? j.actions : [] };
+}
+
+// ===== 日記の返事 =====
+function diary_(req) {
+  const chars = (req.chars || []).map(c => `- id:"${c.id}" 名前:${c.name}\n  ${c.persona}`).join('\n');
+  const system = [
+    'あなたは、先生（ユーザー）の日記に返事をする複数のキャラクターを演じます。',
+    `【先生について】${req.profile}`,
+    `【いまの状況】\n${req.context}`,
+    `【返事をするキャラクター】\n${chars}`,
+    '【ルール】',
+    '- それぞれのキャラの口調・性格を守る。SNSのリプライのように1〜2文で短く。',
+    '- 日記の具体的な内容に触れる。気分が落ちているときは寄り添い、良いときは一緒に喜ぶ。',
+    '- キャラ同士で内容がかぶらないようにする。恋愛的な発言はしない。絵文字は使わない。',
+    '【出力】次のJSONだけを出力する。',
+    '{"replies":[{"char":"id","text":"返事"}]}',
+  ].join('\n');
+  const user = `【日記】気分：${req.mood}\n${req.text}`;
+  const out = callClaude_(model_('MODEL_LIGHT', 'claude-haiku-5-5'), system, [{ role: 'user', content: user }], 600);
+  const j = parseJson_(out);
+  return { ok: true, replies: Array.isArray(j.replies) ? j.replies : [] };
+}
+
+// ===== Claude API =====
+function callClaude_(model, system, messages, maxTokens) {
+  if (usedYen_() >= capYen_()) throw new Error('今月の上限に達しました');
+  const key = P.getProperty('CLAUDE_API_KEY');
+  if (!key) throw new Error('CLAUDE_API_KEY が未設定です');
+  const r = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    payload: JSON.stringify({ model, max_tokens: maxTokens, system, messages }),
+    muteHttpExceptions: true,
+  });
+  const code = r.getResponseCode(), body = JSON.parse(r.getContentText());
+  if (code !== 200) throw new Error('Claude API ' + code + ': ' + (body.error && body.error.message || ''));
+  addUsage_(model, body.usage || {});
+  return (body.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+}
+
+function parseJson_(text) {
+  try { return JSON.parse(text); } catch (e) {}
+  const m = text.match(/\{[\s\S]*\}/);
+  if (m) { try { return JSON.parse(m[0]); } catch (e) {} }
+  return {};
+}
+
+// ===== 利用額（月ごと） =====
+function monthKey_() { return 'USED_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMM'); }
+function usedYen_() { return Number(P.getProperty(monthKey_()) || 0); }
+function capYen_() { return Number(P.getProperty('CAP_YEN') || 1000); }
+function model_(k, def) { return P.getProperty(k) || def; }
+function addUsage_(model, u) {
+  const pr = PRICE[model] || PRICE['claude-sonnet-5-5'];
+  const usd = ((u.input_tokens || 0) * pr[0] + (u.output_tokens || 0) * pr[1]) / 1e6;
+  const yen = usd * Number(P.getProperty('USD_JPY') || 155);
+  const lock = LockService.getScriptLock(); lock.waitLock(5000);
+  try { P.setProperty(monthKey_(), String(usedYen_() + yen)); } finally { lock.releaseLock(); }
+}

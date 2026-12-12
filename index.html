@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/200.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/600.css">
-<link rel="stylesheet" href="style.css?v=0.1.0">
+<link rel="stylesheet" href="style.css?v=0.2.0">
 </head>
 <body>
 
@@ -22,16 +22,19 @@
 
   <header class="topbar">
     <button class="round gl" id="menuBtn" aria-label="メニュー"><span class="burger"></span></button>
-    <div class="clockpill gl en" id="homeClock">--:--</div>
+    <button class="round gl" id="diaryBtn" aria-label="日記"><svg class="ico" viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M9 10h6M9 14h6M9 18h3"/></svg><i class="badge" id="diaryBadge"></i></button>
   </header>
 
   <div class="avatar" id="avatar">
-    <div class="av-ring">
+    <button class="av-ring" id="avBtn" aria-label="話し相手を切り替え">
       <img class="av-img idle on" id="avIdle" alt="">
       <img class="av-img work" id="avWork" alt="">
-    </div>
+    </button>
     <div class="av-name gl"><b id="avName">ミカ</b><span class="av-sub">は動作中です</span></div>
+    <div class="status gl en" id="status"></div>
   </div>
+
+  <div class="picker gl" id="picker"></div>
 
   <main class="chat" id="chat"></main>
 
@@ -63,9 +66,32 @@
     <div class="sheet gl" id="sheet" data-snap="peek">
       <div class="grab" id="grab"><i></i></div>
       <div class="peek" id="peek"></div>
+      <form class="quick" id="quick" autocomplete="off">
+        <input name="q" placeholder="ひとこと記録（例：マック 800／明日19時 歯医者／起きた）" enterkeyhint="done">
+        <button class="btn">記録</button>
+      </form>
       <div class="sheet-body" id="sheetBody"></div>
     </div>
   </div>
+</section>
+
+<!-- ===== 日記 ===== -->
+<section id="diary" class="screen">
+  <div class="home-bg"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+  <header class="dhead">
+    <button class="pill gl en" id="diaryBack">‹ HOME</button>
+    <div class="roomtitle dark"><span class="lbl en">DIARY</span><b>日記</b></div>
+    <span class="pill-space"></span>
+  </header>
+  <main class="dmain" id="dmain">
+    <div class="card dcal" id="dcal"></div>
+    <form class="card dpost" id="dpost">
+      <div class="moods" id="moods"></div>
+      <textarea name="t" rows="3" placeholder="今日はどんな一日だった？"></textarea>
+      <div class="dpost-f"><span class="hint" id="dhint">2〜3人から返事が届くよ</span><button class="btn">投稿</button></div>
+    </form>
+    <div id="feed"></div>
+  </main>
 </section>
 
 <!-- ===== メニュー ===== -->
@@ -73,8 +99,14 @@
 <aside class="drawer gl" id="drawer">
   <div class="lbl en">MENU</div>
   <h2 class="en">cuse</h2>
-  <button class="dbtn" data-act="room">ミカの部屋へ</button>
-  <button class="dbtn" data-act="clearChat">会話をリセット</button>
+  <div class="lbl en" style="margin-top:6px">ROOMS</div>
+  <div class="roomlist" id="roomlist"></div>
+  <button class="dbtn" data-act="diary">日記</button>
+  <div class="lbl en" style="margin-top:18px">SETTINGS</div>
+  <label class="field"><span>GASのURL</span><input id="gasUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
+  <label class="field"><span>合言葉（APP_TOKEN）</span><input id="gasToken" placeholder="GASに設定した合言葉"></label>
+  <div class="row2"><button class="btn" data-act="saveGas">保存</button><button class="btn ghost" data-act="testGas">接続テスト</button></div>
+  <p class="gasstate" id="gasState"></p>
   <button class="dbtn danger" data-act="clearAll">すべてのデータを消す</button>
   <p class="ver en" id="ver"></p>
 </aside>
@@ -82,7 +114,7 @@
 <div class="toast" id="toast"></div>
 <div class="fx" id="fx"></div>
 
-<script src="data.js?v=0.1.0"></script>
-<script src="app.js?v=0.1.0"></script>
+<script src="data.js?v=0.2.0"></script>
+<script src="app.js?v=0.2.0"></script>
 </body>
 </html>
