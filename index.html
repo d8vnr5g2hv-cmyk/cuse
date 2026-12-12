@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="cuse">
+<meta name="theme-color" content="#eef0f8">
+<title>cuse</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/200.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/600.css">
+<link rel="stylesheet" href="style.css?v=0.1.0">
+</head>
+<body>
+
+<!-- ===== ホーム ===== -->
+<section id="home" class="screen on">
+  <div class="home-bg"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+
+  <header class="topbar">
+    <button class="round gl" id="menuBtn" aria-label="メニュー"><span class="burger"></span></button>
+    <div class="clockpill gl en" id="homeClock">--:--</div>
+  </header>
+
+  <div class="avatar" id="avatar">
+    <div class="av-ring">
+      <img class="av-img idle on" id="avIdle" alt="">
+      <img class="av-img work" id="avWork" alt="">
+    </div>
+    <div class="av-name gl"><b id="avName">ミカ</b><span class="av-sub">は動作中です</span></div>
+  </div>
+
+  <main class="chat" id="chat"></main>
+
+  <form class="composer gl" id="composer" autocomplete="off">
+    <input id="msg" type="text" placeholder="メッセージ" enterkeyhint="send">
+    <button type="submit" class="send" id="sendBtn" aria-label="送信"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+  </form>
+</section>
+
+<!-- ===== 部屋 ===== -->
+<section id="room" class="screen">
+  <div class="lobby" id="lobby">
+    <video id="lobbyV" playsinline muted loop autoplay preload="auto"></video>
+    <div class="lobby-skel" id="lobbySkel"></div>
+  </div>
+
+  <div class="room-ui" id="roomUI">
+    <header class="roombar">
+      <button class="pill gl en" id="backBtn">‹ HOME</button>
+      <div class="roomtitle">
+        <span class="lbl en" id="roomEn">MIKA</span>
+        <b id="roomJa">ミカの部屋</b>
+      </div>
+      <div class="outfit gl" id="outfit"></div>
+    </header>
+
+    <div class="bubble gl" id="bubble"></div>
+
+    <div class="sheet gl" id="sheet" data-snap="peek">
+      <div class="grab" id="grab"><i></i></div>
+      <div class="peek" id="peek"></div>
+      <div class="sheet-body" id="sheetBody"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== メニュー ===== -->
+<div class="scrim" id="scrim"></div>
+<aside class="drawer gl" id="drawer">
+  <div class="lbl en">MENU</div>
+  <h2 class="en">cuse</h2>
+  <button class="dbtn" data-act="room">ミカの部屋へ</button>
+  <button class="dbtn" data-act="clearChat">会話をリセット</button>
+  <button class="dbtn danger" data-act="clearAll">すべてのデータを消す</button>
+  <p class="ver en" id="ver"></p>
+</aside>
+
+<div class="toast" id="toast"></div>
+<div class="fx" id="fx"></div>
+
+<script src="data.js?v=0.1.0"></script>
+<script src="app.js?v=0.1.0"></script>
+</body>
+</html>
