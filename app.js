@@ -373,8 +373,9 @@ $('composer').addEventListener('submit', async e => {
 // ===== 画面切替 =====
 const show = id => {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
-  if (id === 'home') { setAccent(homeChar); renderStatus(); renderChat(); }
-  if (id !== 'room') { $('lobbyV').pause(); hideBubble(); }
+  if (id === 'home') { setAccent(homeChar); renderStatus(); renderChat(); Snd.playBgm(BGM.home, 1.2); }
+  if (id === 'diary') Snd.playBgm(BGM.home, 1.2);
+  if (id !== 'room') { $('lobbyV').pause(); hideBubble(); Snd.stopVoice(); }
 };
 
 // ===== 部屋 =====
@@ -386,6 +387,7 @@ const setLobby = (i, fade) => {
   const go = () => { $('lobbySkel').classList.remove('gone'); V.poster = lob.poster; V.src = lob.src; V.load(); V.play().catch(() => {}); V.classList.remove('fading'); };
   if (fade && V.src) { V.classList.add('fading'); setTimeout(go, 350); } else go();
   [...$('outfit').children].forEach((b, k) => b.classList.toggle('on', k === roomState(roomChar).outfit));
+  const bg = BGM[roomChar]; if (bg) Snd.playBgm(bg[roomState(roomChar).outfit] || bg[0], 1.2);
 };
 V.addEventListener('loadeddata', () => $('lobbySkel').classList.add('gone'));
 const openRoom = id => {
@@ -398,12 +400,12 @@ const openRoom = id => {
   setLobby(st.outfit, false);
   editPins = false; setSnap('peek'); ui.classList.remove('hidden');
   show('room');
-  setTimeout(() => speak(greet(id)), 700);
+  setTimeout(() => talk('greet'), 700);
 };
 $('backBtn').onclick = () => show('home');
 
 let bubT;
-const speak = text => {
+const speak = (text, hold) => {
   const b = $('bubble'), lob = CHARS[roomChar].lobbies[roomState(roomChar).outfit] || CHARS[roomChar].lobbies[0], z = lob.zone;
   b.innerHTML = `<span class="who">${CHARS[roomChar].en}</span><span class="tx"></span>`;
   const W = innerWidth, H = innerHeight, cx = (z[0] + z[2]) / 2 * W, top = z[1] * H;
@@ -414,9 +416,21 @@ const speak = text => {
   b.style.top = Math.max(H * 0.12, Math.min(H * 0.6, top - bh - 8)) + 'px';
   tx.textContent = ''; let i = 0;
   clearInterval(b._ti); b._ti = setInterval(() => { tx.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(b._ti); }, 38);
-  clearTimeout(bubT); bubT = setTimeout(hideBubble, 3200 + text.length * 60);
+  clearTimeout(bubT); if (!hold) bubT = setTimeout(hideBubble, 3200 + text.length * 60);
 };
-const hideBubble = () => $('bubble').classList.remove('on');
+const hideBubble = () => { const b = $('bubble'); b.classList.remove('on'); clearInterval(b._ti); clearTimeout(bubT); };
+// ボイスつきで話す（ボイスがオフ・未準備なら文字だけ）。吹き出しは声に合わせて切り替わる
+const talk = async kind => {
+  const id = roomChar, list = VOICES[id] || [];
+  let v = null;
+  if (kind === 'greet') { const g = VOICE_GREET[id] || []; if (g.length) v = list[pick(g) - 1]; }
+  else { const pool = list.filter(x => x.d <= 20); v = Math.random() < 0.06 ? pick(list) : pick(pool.length ? pool : list); }
+  if (v && Snd.ready && Snd.cfg.voice) {
+    const ok = await Snd.playVoice(v, (i, t) => { if (roomChar === id && $('room').classList.contains('on')) speak(t, true); }, () => { clearTimeout(bubT); bubT = setTimeout(hideBubble, 1600); });
+    if (ok) return;
+  }
+  speak(kind === 'greet' ? greet(id) : pick(CHARS[id].lines.tap));
+};
 const react = kind => { // 出来事への反応
   const id = $('room').classList.contains('on') ? roomChar : homeChar;
   const line = pick(CHARS[id].lines[kind] || CHARS[id].lines.saved);
@@ -428,7 +442,7 @@ $('lobby').addEventListener('click', e => {
   if (sheet.dataset.snap !== 'peek') { setSnap('peek'); return; }
   const lob = CHARS[roomChar].lobbies[roomState(roomChar).outfit] || CHARS[roomChar].lobbies[0], z = lob.zone;
   const x = e.clientX / innerWidth, y = e.clientY / innerHeight;
-  if (x >= z[0] && x <= z[2] && y >= z[1] && y <= z[3]) speak(pick(CHARS[roomChar].lines.tap));
+  if (x >= z[0] && x <= z[2] && y >= z[1] && y <= z[3]) talk('tap');
   else { hideBubble(); ui.classList.add('hidden'); }
 });
 
@@ -617,31 +631,89 @@ $('diaryBack').onclick = () => show('home');
 $('moods').innerHTML = MOODS.map(m => `<button type="button" class="mood${m.k === 3 ? ' on' : ''}" data-k="${m.k}">${m.em} ${m.label}</button>`).join('');
 $('moods').addEventListener('click', e => { const b = e.target.closest('.mood'); if (!b) return; mood = +b.dataset.k; [...$('moods').children].forEach(x => x.classList.toggle('on', x === b)); });
 
-const renderDiary = () => {
+// CuLink のタイムライン
+let flTab = 'tl';
+S.feed = store.get('feed', []);
+const ago = ms => { const d = Math.max(0, Date.now() - ms) / 1000; return d < 60 ? `${Math.floor(d)}秒前` : d < 3600 ? `${Math.floor(d / 60)}分前` : d < 86400 ? `${Math.floor(d / 3600)}時間前` : `${Math.floor(d / 86400)}日前`; };
+const ICO_RT = '<svg viewBox="0 0 24 24"><path d="M4 10V8a3 3 0 0 1 3-3h11l-3-3M20 14v2a3 3 0 0 1-3 3H6l3 3"/></svg>';
+const ICO_LK = '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-8.6C1.3 8.4 3 5 6.4 5c2 0 3.6 1.2 4.6 2.7C12 6.2 13.6 5 15.6 5 19 5 20.7 8.4 19.2 11.4 17 15.6 12 20 12 20z"/></svg>';
+const renderCal = () => {
   const now = new Date(), y = now.getFullYear(), m = now.getMonth();
   const has = new Set(S.diary.map(d => d.date)), first = new Date(y, m, 1), nd = new Date(y, m + 1, 0).getDate();
+  $('dcal').classList.toggle('on', flTab === 'me');
   $('dcal').innerHTML = `<div class="card-h"><div><span class="lbl">${y}.${pad(m + 1)}</span><b>ふりかえり</b></div>${diarySel ? '<button class="more" data-act="all">ALL</button>' : ''}</div>
     <div class="cal">${[...WD].map(w => `<div class="c" style="font-size:9px;color:var(--sub)">${w}</div>`).join('')}${[...Array(first.getDay())].map(() => '<div></div>').join('')}${[...Array(nd)].map((_, i) => { const ds = ymd(new Date(y, m, i + 1)); return `<button class="c${has.has(ds) ? ' has' : ''}${ds === diarySel ? ' sel' : ''}${ds === today() ? ' today' : ''}" data-d="${ds}">${i + 1}</button>`; }).join('')}</div>`;
-  const list = S.diary.filter(d => !diarySel || d.date === diarySel).slice().reverse();
-  const nowMs = Date.now();
-  $('feed').innerHTML = list.map(d => {
-    const vis = d.replies.filter(r => r.due <= nowMs), pend = d.replies.length - vis.length;
-    const lk = (d.likes || []).filter(l => l.due <= nowMs);
-    return `<article class="post" data-id="${d.id}">
-      <div class="post-h"><span class="me">Y</span><div><b>よーへい</b><small>${fmtDate(d.date)} ${hm(new Date(d.ts))}</small></div><span class="md">${moodLabel(d.mood)}</span></div>
-      <div class="body">${esc(d.text)}</div>
-      ${lk.length ? `<div class="likes"><span class="hrt">♥</span>${lk.map(l => `<img src="${avatarSrc(l.char)}" alt="">`).join('')}<span>${lk.map(l => CHARS[l.char].name).join('・')}</span></div>` : ''}
-      ${vis.length || pend ? `<div class="reps">${vis.map(r => `<div class="rep2${r.fresh ? ' new' : ''}"><img src="${avatarSrc(r.char)}" alt=""><div class="rb"><b>${CHARS[r.char].name}</b><small>${hm(new Date(r.due))}</small><p>${esc(r.text)}</p></div></div>`).join('')}
-        ${pend ? `<div class="waiting"><i></i><i></i><i></i>${pend}人が返事を書いています</div>` : ''}</div>` : ''}
-    </article>`;
-  }).join('') || '<div class="card"><div class="empty">まだ日記はないよ。今日のことを書いてみよう</div></div>';
-  S.diary.forEach(d => d.replies.forEach(r => { if (r.fresh && r.due <= nowMs) r.fresh = false; }));
 };
+const diaryCard = d => {
+  const nowMs = Date.now(), vis = d.replies.filter(r => r.due <= nowMs), pend = d.replies.length - vis.length;
+  const lk = (d.likes || []).filter(l => l.due <= nowMs);
+  return `<article class="flc" data-did="${d.id}"><span class="av me">Y</span><div class="main">
+    <div class="hd"><b>よーへい先生</b><span class="ago">${ago(d.ts)}</span></div><div class="hn">@yohei_sensei</div>
+    <div class="tx">${esc(d.text)}</div><span class="md">気分：${moodLabel(d.mood)}</span>
+    <div class="ft"><button>${ICO_RT}<span>${vis.length}</span></button><button class="lk${lk.length ? ' on' : ''}">${ICO_LK}<span>${lk.length}</span></button></div>
+    ${lk.length ? `<div class="likes">${lk.map(l => `<img src="${avatarSrc(l.char)}" alt="">`).join('')}<span>${lk.map(l => CHARS[l.char].name).join('・')}がいいねしました</span></div>` : ''}
+    ${vis.length || pend ? `<div class="reps">${vis.map(r => `<div class="rep2${r.fresh ? ' new' : ''}"><img src="${avatarSrc(r.char)}" alt=""><div class="rb"><b>${CHARS[r.char].name}</b><small>@${HANDLES[r.char]}・${ago(r.due)}</small><p>${esc(r.text)}</p></div></div>`).join('')}
+      ${pend ? `<div class="waiting"><i></i><i></i><i></i>${pend}人が返事を書いています</div>` : ''}</div>` : ''}
+  </div></article>`;
+};
+const postCard = p => {
+  const c = p.char && CHARS[p.char];
+  const av = c ? `<img class="av" src="${avatarSrc(p.char)}" alt="">` : '<span class="av npc"><i></i></span>';
+  return `<article class="flc" data-pid="${p.id}">${av}<div class="main">
+    <div class="hd"><b>${esc(c ? c.name : p.name)}</b><span class="ago">${ago(p.due)}</span></div><div class="hn">@${esc(c ? HANDLES[p.char] : p.handle)}</div>
+    <div class="tx">${esc(p.text)}</div>${p.img ? `<div class="pic" style="background-image:url('${p.img}')"></div>` : ''}
+    <div class="ft"><button>${ICO_RT}<span>${p.rt}</span></button><button class="lk${p.liked ? ' on' : ''}" data-act="like">${ICO_LK}<span>${p.likes + (p.liked ? 1 : 0)}</span></button></div>
+  </div></article>`;
+};
+const renderDiary = () => {
+  renderCal();
+  const now = Date.now();
+  let items;
+  if (flTab === 'me') items = S.diary.filter(d => !diarySel || d.date === diarySel).map(d => ({ t: d.ts, h: diaryCard(d) }));
+  else items = [...S.diary.map(d => ({ t: d.ts, h: diaryCard(d) })), ...S.feed.filter(p => p.due <= now).map(p => ({ t: p.due, h: postCard(p) }))];
+  items.sort((a, b) => b.t - a.t);
+  $('feed').innerHTML = items.slice(0, 80).map(x => x.h).join('') || '<div class="empty" style="padding:20px 6px">まだ投稿はないよ。今日のことを書いてみよう</div>';
+  S.diary.forEach(d => d.replies.forEach(r => { if (r.fresh && r.due <= now) r.fresh = false; }));
+};
+$('flTabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; flTab = b.dataset.t; diarySel = null; [...$('flTabs').children].forEach(x => x.classList.toggle('on', x === b)); renderDiary(); });
+$('feed').addEventListener('click', e => {
+  const b = e.target.closest('[data-act="like"]'); if (!b) return;
+  const p = S.feed.find(x => x.id === b.closest('[data-pid]').dataset.pid); if (!p) return;
+  p.liked = !p.liked; store.set('feed', S.feed);
+  b.classList.toggle('on', p.liked); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+  b.querySelector('span').textContent = p.likes + (p.liked ? 1 : 0);
+  if (p.liked) { const r = b.getBoundingClientRect(); petals(r.left + 10, r.top + 8, 8, '#ff5d7a'); }
+});
 $('dcal').addEventListener('click', e => {
   const b = e.target.closest('[data-d],[data-act]'); if (!b) return;
   if (b.dataset.act === 'all') diarySel = null; else diarySel = diarySel === b.dataset.d ? null : b.dataset.d;
   renderDiary();
 });
+// 1日1回、6人と住人の投稿を作る（GASがあればClaude、なければ定型文）
+const genFeed = async () => {
+  const t = today(); if (S.meta.feedDay === t) return;
+  S.meta.feedDay = t; save('meta');
+  const chars = CHAR_ORDER.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+  let posts = null;
+  if (gasOn()) {
+    try {
+      const r = await callGas({ mode: 'feed', context: contextText(), chars: chars.map(id => ({ id, name: CHARS[id].name, persona: CHARS[id].persona })), npc: 5 });
+      posts = (r.posts || []).filter(p => p.text);
+    } catch (err) {}
+  }
+  if (!posts || !posts.length) {
+    const npc = NPC_POSTS.slice().sort(() => Math.random() - 0.5).slice(0, 5);
+    posts = [...chars.map(id => ({ char: id, text: pick(CHAR_POSTS[id]) })), ...npc.map(([name, handle, text]) => ({ name, handle, text }))];
+  }
+  const now = Date.now();
+  posts.sort(() => Math.random() - 0.5).forEach((p, i) => {
+    const due = i < 2 ? now - (10 + Math.random() * 150) * 60e3 : now + Math.random() * 11 * 3600e3;
+    const c = p.char && CHARS[p.char];
+    S.feed.push({ id: uid(), char: c ? p.char : null, name: p.name || '名無しの生徒', handle: p.handle || 'kivotos_' + Math.floor(Math.random() * 9000 + 1000), text: p.text,
+      img: c && Math.random() < 0.35 ? pick(c.lobbies).poster : null, due, rt: Math.floor(Math.random() * (c ? 400 : 40)), likes: Math.floor(Math.random() * (c ? 900 : 90)), liked: false });
+  });
+  S.feed = S.feed.filter(p => now - p.due < 14 * 864e5).slice(-200); store.set('feed', S.feed);
+};
 const cannedReply = (id, md) => {
   const c = CHARS[id].lines;
   return md >= 4 ? pick(c.done) : md <= 2 ? pick([...c.reply, ...c.tap].filter(x => !/[？?]$/.test(x)).slice(0, 3)) + ' ' + (id === 'hina' ? '……無理はしないで' : id === 'yuuka' ? 'ちゃんと休むのよ' : id === 'hoshino' ? 'おじさんと一緒に休も〜' : id === 'mari' ? '先生のために祈っていますね' : id === 'miyako' ? '休息を優先してください' : '先生、よしよし☆') : pick(c.reply);
@@ -711,16 +783,44 @@ $('drawer').addEventListener('click', async e => {
 });
 $('ver').textContent = 'VERSION ' + CUSE_VERSION;
 
+// ===== サウンド設定 =====
+const syncSw = () => { $('swBgm').classList.toggle('on', Snd.cfg.bgm); $('swVoice').classList.toggle('on', Snd.cfg.voice); };
+$('swBgm').onclick = () => { Snd.set('bgm', !Snd.cfg.bgm); syncSw(); };
+$('swVoice').onclick = () => { Snd.set('voice', !Snd.cfg.voice); syncSw(); };
+syncSw();
+setInterval(() => { if ($('diary').classList.contains('on')) renderDiary(); }, 30000);
+
+// ===== スプラッシュ（当番の子の写真3枚） =====
+(() => {
+  const id = dutyFor(), c = CHARS[id];
+  document.documentElement.style.setProperty('--ac', c.accent); document.documentElement.style.setProperty('--ac2', c.accent2);
+  $('spDuty').textContent = `TODAY — ${c.en}`;
+  const W = innerWidth, H = innerHeight, w = Math.min(W * 0.5, H * 0.3), h = w * 4 / 3;
+  const slots = [
+    { x: W * 0.06, y: H * 0.07, r: -7, fx: '-60vw', fy: '-30vh', fr: '-30deg', d: .15 },
+    { x: W * 0.94 - w, y: H * 0.17, r: 6, fx: '60vw', fy: '-20vh', fr: '30deg', d: .35 },
+    { x: (W - w) / 2, y: H * 0.36, r: -2, fx: '0vw', fy: '50vh', fr: '-15deg', d: .55 },
+  ];
+  $('spCards').innerHTML = slots.map((sl, i) => `<div class="spc" style="left:${sl.x}px;top:${sl.y}px;width:${w}px;height:${h}px;--r:${sl.r}deg;--fx:${sl.fx};--fy:${sl.fy};--fr:${sl.fr};--d:${sl.d}s"><img src="splash_${id}_${i + 1}.webp" alt=""><i class="sh"></i></div>`).join('');
+  Snd.playBgm(BGM.home); // タップ後に流れる
+  const go = () => {
+    Snd.unlock();
+    $('splash').classList.add('go'); setTimeout(() => { $('splash').style.display = 'none'; }, 800);
+    setAccent(homeChar);
+  };
+  $('splash').addEventListener('click', go, { once: true });
+})();
+
 // ===== 起動 =====
 ensureThread(homeChar);
 setAvatar(); renderStatus(); renderChat(); checkReplies();
 // 天気を少しだけ待ってから朝のひとこと（つながらなくても2.5秒で進む）
 Promise.race([loadWeather(), new Promise(r => setTimeout(r, 2500))]).then(() => {
-  const before = S.meta.morning; morningCheck();
+  const before = S.meta.morning; morningCheck(); genFeed();
   if (S.meta.morning !== before) { setAvatar(); renderChat(); }
   renderStatus();
 });
 setInterval(renderStatus, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { morningCheck(); loadWeather(); checkReplies(); if ($('home').classList.contains('on')) { setAvatar(); renderStatus(); renderChat(); } } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { morningCheck(); genFeed(); loadWeather(); checkReplies(); if ($('home').classList.contains('on')) { setAvatar(); renderStatus(); renderChat(); } } });
 addEventListener('resize', renderPeek);
 })();
