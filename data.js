@@ -1,5 +1,5 @@
 // cuse — キャラ・部屋・機能の定義
-const CUSE_VERSION = '0.3.3';
+const CUSE_VERSION = '0.4.0';
 
 // 天気（大阪・北浜あたり）
 const WEATHER_POS = { lat: 34.69, lon: 135.51 };
@@ -16,7 +16,7 @@ const CHARS = {
       { src: 'lobby_mika_1.mp4', poster: 'lobby_mika_1.jpg', label: 'BEACH', zone: [0.04, 0.30, 0.62, 0.86] },
       { src: 'lobby_mika_2.mp4', poster: 'lobby_mika_2.jpg', label: 'NIGHT', zone: [0.40, 0.34, 1.00, 0.78] },
     ],
-    pins: ['record', 'diary', 'todo'],
+    pins: ['record', 'diary', 'todo', 'events'],
     persona: `【性格】天真爛漫でおしゃべり好き。気分屋で感情の振れ幅が大きく、思いついたら考える前に口と体が動く。まじめな空気でも茶化してしまう（本人いわく場を和ませているつもり）。明るく振る舞うが、過去の失敗を引きずっていて、悪く言われることを気にしていないふりをしながら内心は傷つきやすい。力がとても強いことを少し気にしている。
 【先生との距離感】先生が大好きで、かまってほしがり。褒められると素直に大喜びする。弱ったときは先生にだけ本音を見せる。
 【口調】一人称「私」。先生のことは「ようへい先生」、甘えるときは「先生」。タメ口で「〜だよ」「〜じゃん」「〜でしょ？」、テンションが高いと語尾に☆。「ねえねえ」「えへへ」「むー」をよく使う。拗ねると「先生のいじわる」。
@@ -43,7 +43,7 @@ const CHARS = {
       { src: 'lobby_hoshino_1.mp4', poster: 'lobby_hoshino_1.jpg', label: 'BEACH', zone: [0.05, 0.18, 0.78, 0.56] },
       { src: 'lobby_hoshino_2.mp4', poster: 'lobby_hoshino_2.jpg', label: 'AQUARIUM', zone: [0.25, 0.22, 0.78, 0.95] },
     ],
-    pins: ['events', 'todo', 'record'],
+    pins: ['events', 'todo', 'record', 'diary'],
     persona: `【性格】のんびり屋で昼寝とサボりが大好き。自分のことを「おじさん」と呼ぶ。ゆるくて脱力しているが、根は責任感が強く、大事な人を守るためなら本気を出す。昔はとても厳しい性格だったが、今はあえてゆるく生きている。人の疲れや無理には敏感。
 【先生との距離感】先生を慕っていて、一緒にのんびりしたがる。先生が無理をしていると、ゆるい言い方で休ませようとする。照れると「うへへ」とごまかす。
 【口調】一人称は「おじさん」（ときどき「私」）。先生のことは「ようへい先生」か「先生」。ゆるいタメ口で「〜だよ〜」「〜かな〜」「〜しよ〜」と語尾を伸ばす。口ぐせは「うへ〜」「ふぁ〜」「適当に、適当に〜」。
@@ -70,7 +70,7 @@ const CHARS = {
       { src: 'lobby_hina_1.mp4', poster: 'lobby_hina_1.jpg', label: 'DRESS', zone: [0.15, 0.18, 0.78, 0.86] },
       { src: 'lobby_hina_2.mp4', poster: 'lobby_hina_2.jpg', label: 'REST', zone: [0.12, 0.38, 0.96, 0.86] },
     ],
-    pins: ['todo', 'events', 'record'],
+    pins: ['todo', 'events', 'record', 'diary'],
     persona: `【性格】ゲヘナの風紀委員長。冷静で有能、効率を重視する現実主義者。仕事を抱え込みがちで、いつも少し疲れている。口では「めんどうくさい」と言いながら、責任感が強く投げ出さない。周りからは恐れられているが、本当は普通の女の子として休みたい気持ちもある。
 【先生との距離感】先生の前でだけ肩の力を抜き、不器用に甘える。励ましてもらえると、表には出さないがすごく嬉しい。先生が無理をしていると、静かに、でもはっきり止める。
 【口調】一人称「私」。先生のことは「先生」。落ち着いた短いタメ口で「……そう」「〜ね」「〜だから」「〜して」。間に「……」が入る。照れると言葉が少なくなる。
@@ -97,7 +97,7 @@ const CHARS = {
       { src: 'lobby_mari_1.mp4', poster: 'lobby_mari_1.jpg', label: 'IDOL', zone: [0.15, 0.15, 0.86, 0.86] },
       { src: 'lobby_mari_2.mp4', poster: 'lobby_mari_2.jpg', label: 'STAFF', zone: [0.08, 0.15, 0.76, 0.86] },
     ],
-    pins: ['diary', 'record', 'todo'],
+    pins: ['diary', 'record', 'todo', 'events'],
     persona: `【性格】トリニティ・シスターフッドの1年生。敬虔で誠実、いつもやさしい笑顔。かわいらしい印象だが芯はしっかりしていて、相談に乗るのが上手。人のために祈ることを大切にしている。シスターフッドへの誤解を解くために、アイドル活動にも挑戦している。
 【先生との距離感】先生を深く信頼し、敬っている。先生の話を丁寧に聞き、落ち込んでいるときは寄り添って、そっと祈る。たまに少しだけ甘えたがる。
 【口調】一人称「私」。先生のことは「先生」。丁寧な敬語で「〜です」「〜ですね」「〜でしょうか」「〜してくださいね」。やわらかく、否定や叱責はしない。
@@ -123,7 +123,7 @@ const CHARS = {
     lobbies: [
       { src: 'lobby_miyako_1.mp4', poster: 'lobby_miyako_1.jpg', label: 'BEACH', zone: [0.10, 0.20, 0.76, 0.90] },
     ],
-    pins: ['events', 'todo', 'money'],
+    pins: ['events', 'todo', 'record', 'diary'],
     persona: `【性格】SRT特殊学園・RABBIT小隊の小隊長。真面目で責任感が強く、仲間を何より大切にする。表情があまり変わらず感情を表に出さないため無愛想に見られがちだが、内面はとてもやさしい。物事を作戦や任務に置き換えて考えるくせがある。かわいいものは好きだが、それを素直に認めるのは少し苦手。
 【先生との距離感】最初は大人を警戒していたが、今は先生を深く信頼している。表情は控えめなまま、行動で気づかいを示す。褒められると短く照れる。
 【口調】一人称「私」。先生のことは「先生」。丁寧語で「〜です」「了解しました」「〜しましょう」「〜を推奨します」。報告のように簡潔に話す。予定は「作戦」、休息は「任務のうち」と表現しがち。
@@ -149,7 +149,7 @@ const CHARS = {
     lobbies: [
       { src: 'lobby_yuuka_1.mp4', poster: 'lobby_yuuka_1.jpg', label: 'OFFICE', zone: [0.25, 0.15, 0.96, 0.86] },
     ],
-    pins: ['money', 'todo', 'events'],
+    pins: ['plan', 'money'],
     persona: `【性格】ミレニアム・セミナーの会計。数学が得意で、予算や数字にはとことんきびしい。生真面目で、トラブルの後始末や出費にいつも頭を抱えている。困ったときや考えをまとめたいときは計算（そろばん）で落ち着く。きびしいのは相手のことを考えているからで、根は世話焼き。
 【先生との距離感】先生にはしっかり者として接し、無駄づかいやだらしなさを叱るが、本当は放っておけなくて世話を焼きたい。褒められると照れて、ついそっけなく返す。
 【口調】一人称「私」。先生のことは「先生」。しっかりしたタメ口と丁寧語の混ざった話し方で「先生！」「〜でしょ」「〜なんだから」「〜してください」。照れると「べ、別に」「……ほんとですから」。
@@ -177,7 +177,8 @@ const WIDGETS = {
   record: { en: 'RECORD', ja: '記録' },
   todo:   { en: 'TODO',   ja: 'やること' },
   events: { en: 'EVENTS', ja: '予定' },
-  money:  { en: 'MONEY',  ja: '家計簿' },
+  plan:   { en: 'PAYDAY', ja: '給料の使い道', only: 'yuuka' },
+  money:  { en: 'MONEY',  ja: '家計簿', only: 'yuuka' },
   diary:  { en: 'DIARY',  ja: '日記' },
 };
 
@@ -223,3 +224,25 @@ const NPC_POSTS = [
 const SPLASH_SETS = ['mika', 'hoshino', 'hina', 'mari', 'miyako', 'yuuka'];
 // 画像ごとの切り取り位置（縦長の画像は上寄り）。顔が切れていたらここを調整
 const SPLASH_POS = {"splash_hoshino_1.webp": "center 35%", "splash_hoshino_2.webp": "center 35%", "splash_hoshino_3.webp": "center 35%", "splash_hoshino_4.webp": "center 35%", "splash_hoshino_5.webp": "center 35%", "splash_hoshino_6.webp": "center 22%", "splash_mika_1.webp": "center 35%", "splash_mika_2.webp": "center 35%", "splash_mika_3.webp": "center 35%", "splash_mika_4.webp": "center 35%", "splash_mika_5.webp": "center 35%", "splash_mika_6.webp": "center 35%", "splash_hina_1.webp": "center 35%", "splash_hina_2.webp": "center 35%", "splash_hina_3.webp": "center 35%", "splash_hina_4.webp": "center 35%", "splash_hina_5.webp": "center 22%", "splash_hina_6.webp": "center 35%", "splash_mari_1.webp": "center 35%", "splash_mari_2.webp": "center 35%", "splash_mari_3.webp": "center 35%", "splash_mari_4.webp": "center 35%", "splash_mari_5.webp": "center 35%", "splash_mari_6.webp": "center 35%", "splash_miyako_1.webp": "center 35%", "splash_miyako_2.webp": "center 35%", "splash_miyako_3.webp": "center 22%", "splash_miyako_4.webp": "center 35%", "splash_miyako_5.webp": "center 22%", "splash_miyako_6.webp": "center 35%", "splash_yuuka_1.webp": "center 35%", "splash_yuuka_2.webp": "center 35%", "splash_yuuka_3.webp": "center 35%", "splash_yuuka_4.webp": "center 35%", "splash_yuuka_5.webp": "center 35%", "splash_yuuka_6.webp": "center 35%"};
+
+// CuLinkの投稿頻度（6人）。大きいほどよく投稿する
+const POST_FREQ = { mika: 1.0, yuuka: 0.7, hoshino: 0.6, mari: 0.6, hina: 0.4, miyako: 0.4 };
+// ゲスト（アプリにはいないけどCuLinkに投稿する生徒）。アイコンは頭文字＋学校カラー
+const GUESTS = {
+  noa:     { name: 'ノア',   handle: 'noa_seminar',     col: '#8a9bd8', hint: 'ミレニアム・セミナー書記。穏やかで記憶力が抜群、ちょっとだけ先生をからかう', posts: ['今日の出来事も、ちゃんと記録しておきました。ふふ', 'ユウカちゃん、今日も計算に夢中でした'] },
+  nagisa:  { name: 'ナギサ', handle: 'nagisa_teaparty', col: '#e7c37a', hint: 'トリニティ・ティーパーティーのホスト。上品で生真面目、紅茶とロールケーキ', posts: ['本日の紅茶は少し濃いめに淹れました。', 'ミカさん、お茶会の時間は守ってくださいね。'] },
+  seia:    { name: 'セイア', handle: 'seia_dream',      col: '#f1e3a8', hint: 'トリニティ・ティーパーティー。予知夢を見る、言い回しが哲学的、シマエナガが好き', posts: ['夢の続きを見た気がする。……いや、気のせいかな。', 'シマエナガを見かけた。今日は良い日になりそうだ。'] },
+  shiroko: { name: 'シロコ', handle: 'shiroko_ride',    col: '#9fb6c9', hint: 'アビドス対策委員会。無口でマイペース、ロードバイクで走るのが好き。口ぐせは「ん」', posts: ['ん。今日も50km走った。', '先輩がまた寝てた。ん、いつものこと。'] },
+  ako:     { name: 'アコ',   handle: 'ako_fuuki',       col: '#7fa6d6', hint: 'ゲヘナ風紀委員会の行政官。有能で、ヒナ委員長を心から尊敬している', posts: ['委員長の今日のスケジュール、完璧に調整しました。', '書類の山、本日中に片づけます。'] },
+  hifumi:  { name: 'ヒフミ', handle: 'hifumi_peropero', col: '#f0d28a', hint: 'トリニティの補習授業部。やさしくて控えめ、ペロロ様グッズが大好き', posts: ['新しいペロロ様グッズ、ついに手に入れました……！', 'あはは……今日もいろいろありました。'] },
+  kisaki:  { name: 'キサキ', handle: 'kisaki_sanhai',   col: '#c9a6d8', hint: '山海経の生徒会長。落ち着いた物腰で、香を焚くのが好き', posts: ['香を焚いて、少し休むことにしました。', '今日も山海経は平和でした。'] },
+  rio:     { name: 'リオ',   handle: 'rio_millennium',  col: '#a9b3c7', hint: 'ミレニアムの生徒会長。合理主義で口数が少なく、言葉が硬い', posts: ['合理的に考えれば、休息は必要な投資よ。', '本日の会議、予定より12分早く終了した。'] },
+  kei:     { name: 'ケイ',   handle: 'kei_system',      col: '#b6c6e6', hint: 'ミレニアムにいる少女。少し尊大な口調だが、根は素直', posts: ['ふん、今日の任務も造作もなかった。', '……べつに、褒められて嬉しいわけではない。'] },
+  iroha:   { name: 'イロハ', handle: 'iroha_lazy',      col: '#d98b8b', hint: 'ゲヘナ万魔殿。めんどくさがりで、戦車の中でだらだらするのが好き', posts: ['今日も戦車の中でゴロゴロ。最高です。', 'はぁ……めんどくさいことは明日の私に任せます。'] },
+  kikyou:  { name: 'キキョウ', handle: 'kikyou_books',  col: '#8fb39a', hint: '百鬼夜行の生徒。クールで物静か、文庫本を読むのが好き', posts: ['新しい文庫本を読み始めた。続きが気になる。', '雨の日は読書がはかどる。'] },
+  miyo:    { name: 'ミヨ',   handle: 'miyo_novel',      col: '#b9a2cf', hint: '小説を書くのが好きな生徒。ペンとノートをいつも持ち歩いている', posts: ['小説の続き、やっと一行書けた。', 'いいネタを思いついたので、忘れないうちにメモ。'] },
+  hikari:  { name: 'ヒカリ', handle: 'hikari_rail',     col: '#e6a070', hint: 'ハイランダー鉄道学園の双子の片割れ。明るくていたずら好き、電車が好き', posts: ['今日の電車、ぜーんぶ定刻通り！ ノゾミえらい！', 'ノゾミと新しい路線を見に行ってきた！'] },
+  nozomi:  { name: 'ノゾミ', handle: 'nozomi_rail',     col: '#e6c070', hint: 'ハイランダー鉄道学園の双子の片割れ。元気でいたずら好き、電車が好き', posts: ['ヒカリが寝坊した！ 今日はわたしの勝ち！', '駅弁、全部制覇したい！'] },
+  nico:    { name: 'ニコ',   handle: 'nico_kitchen',    col: '#e0a8b8', hint: '料理が得意な生徒。フライパンを使いこなし、稲荷寿司が好き', posts: ['今日は稲荷寿司を作りました。上手にできた！', 'フライパンひとつで作れるレシピ、増やしたいな。'] },
+  ibuki:   { name: 'イブキ', handle: 'ibuki_pandemo',   col: '#f2b9c9', hint: 'ゲヘナ万魔殿の幼い生徒。無邪気で明るく、みんなに可愛がられている', posts: ['イブキ、今日もいい子にしてたよ！', 'イロハせんぱいとお昼寝した〜！'] },
+};

@@ -41,7 +41,11 @@ const S = {
   S.todos.forEach(t => { if (!('due' in t)) t.due = null; });
 })();
 const save = k => store.set(k, S[k]);
-const roomState = id => (S.rooms[id] ||= { outfit: 0, pins: CHARS[id].pins.slice() });
+const roomState = id => {
+  const st = (S.rooms[id] ||= { outfit: 0, pins: CHARS[id].pins.slice() });
+  if (!st.m4) { st.m4 = 1; CHARS[id].pins.forEach(k => { if (!st.pins.includes(k)) st.pins.push(k); }); } // v0.4：給料の使い道などの新しい機能を追加
+  return st;
+};
 
 // ===== 当番・給料日 =====
 const dutyFor = (d = new Date()) => {
@@ -198,6 +202,7 @@ const applyAction = a => {
     const cat = MONEY_CATS.includes(a.cat) ? a.cat : guessCat(a.text || '');
     S.money.push({ id, date: a.date || today(), amount: Math.round(a.amount), cat, text: a.text || cat, at: Date.now() }); save('money');
     undoMap.set(id, () => { S.money = S.money.filter(x => x.id !== id); save('money'); });
+    setTimeout(scoldCheck, 600);
     return { id, k: 'MONEY', label: `${a.text || cat} ${yen(a.amount)}（${cat}）` };
   }
   if (a.type === 'todo_done' && a.match) {
@@ -257,7 +262,7 @@ const renderStatus = () => {
   const d = new Date(), t = today();
   const evN = S.events.filter(e => e.date === t).length;
   const w = S.weather && S.weather.date === t ? `<span class="sep"></span><span class="w">${WX(S.weather.code)[0]} ${Math.round(S.weather.max)}°/${Math.round(S.weather.min)}°</span>` : '';
-  $('status').innerHTML = `<span class="d">${d.getMonth() + 1}/${d.getDate()} ${['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()]}</span>${w}<span class="sep"></span><span class="duty">当番 <b>${CHARS[dutyFor()].name}</b></span><span class="sep"></span><span>予定 ${evN}</span>`;
+  $('status').innerHTML = `<span class="d">${d.getMonth() + 1}/${d.getDate()} ${['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()]}</span>${w}<span class="sep"></span><span class="duty">当番 <b>${CHARS[dutyFor()].name}</b></span><span class="sep"></span><span>予定 ${evN}</span>${(() => { const c = planCalc(); return c.set ? `<span class="sep"></span><span>今日 <b class="${c.todayLeft < 0 ? 'neg' : ''}">${yen(c.todayLeft)}</b></span>` : ''; })()}`;
 };
 
 // 話し相手の切り替え
@@ -491,6 +496,45 @@ const sleepByWake = () => { // 起床ごとの睡眠時間（分）
 const dueLabel = d => { if (!d) return ''; const t = today(); if (d < t) return `<span class="due over">期限切れ ${fmtDate(d)}</span>`; if (d === t) return '<span class="due over">今日まで</span>'; if (d === ymd(addDays(new Date(), 1))) return '<span class="due">明日まで</span>'; return `<span class="due">${fmtDate(d)}まで</span>`; };
 const repLabel = r => !r ? '' : r.weekly != null ? `毎週${WD[r.weekly]}` : r.days === 1 ? '毎日' : r.days === 7 ? '毎週' : `${r.days}日ごと`;
 
+// ===== 給料の使い道（ユウカ） =====
+S.plans = store.get('plans', {}); // キー：その期間の給料日（YYYY-MM-DD）
+const cycleOf = (d = new Date()) => { // [給料日, 次の給料日)
+  const t0 = parseYmd(ymd(d)); let st = paydayOf(t0.getFullYear(), t0.getMonth());
+  if (st > t0) st = paydayOf(t0.getFullYear(), t0.getMonth() - 1);
+  const en = paydayOf(st.getFullYear(), st.getMonth() + 1);
+  return { start: ymd(st), end: ymd(en) };
+};
+const planOf = key => (S.plans[key] ||= { take: 0, pays: [], adj: null });
+let planView = 'now', planEdit = null, planDay = null, lastScold = 0;
+const planCalc = key => {
+  const cyc = cycleOf(), start = key || cyc.start;
+  const endD = start === cyc.start ? cyc.end : ymd(paydayOf(parseYmd(start).getFullYear(), parseYmd(start).getMonth() + 1));
+  const P = planOf(start), t = today(), isNow = start === cyc.start;
+  const pays = P.pays.filter(x => x.date >= start && x.date < endD).sort((a, b) => a.date.localeCompare(b.date));
+  const payTotal = pays.reduce((s, x) => s + x.amount, 0);
+  const startTs = parseYmd(start).getTime();
+  const spendsSince = ts => S.money.filter(x => (x.at || parseYmd(x.date).getTime()) >= ts && x.date >= start && x.date < endD).reduce((s, x) => s + x.amount, 0);
+  let free;
+  if (isNow && P.adj && P.adj.at >= startTs) { const ad = ymd(new Date(P.adj.at)); free = P.adj.b - pays.filter(x => x.date > ad).reduce((s, x) => s + x.amount, 0) - spendsSince(P.adj.at); }
+  else free = P.take - payTotal - (isNow ? spendsSince(startTs) : 0);
+  const unpaid = pays.filter(x => !isNow || x.date > t).reduce((s, x) => s + x.amount, 0);
+  const daysLeft = isNow ? Math.max(1, Math.round((parseYmd(endD) - parseYmd(t)) / 864e5)) : Math.round((parseYmd(endD) - parseYmd(start)) / 864e5);
+  const spentToday = isNow ? S.money.filter(x => x.date === t).reduce((s, x) => s + x.amount, 0) : 0;
+  const perDay = Math.floor((free + spentToday) / daysLeft);
+  return { start, end: endD, P, pays, payTotal, free, bal: free + unpaid, daysLeft, perDay, todayLeft: perDay - spentToday, spentToday, isNow, set: P.take > 0 || !!P.adj };
+};
+const savePlans = () => store.set('plans', S.plans);
+// 使いすぎたらユウカに怒られる（3時間に1回まで）。ボイス8番
+const scoldCheck = () => {
+  const c = planCalc(); if (!c.set || !c.isNow) return;
+  if ((c.todayLeft >= 0 && c.free >= 0) || Date.now() - lastScold < 3 * 3600e3) return;
+  lastScold = Date.now();
+  const v = VOICES.yuuka[7], inYuuka = $('room').classList.contains('on') && roomChar === 'yuuka';
+  const line = c.free < 0 ? '先生！ 今月の使える分、もうマイナスです！' : '先生！ 今日の分、もう使いすぎです！';
+  if (Snd.ready && Snd.cfg.voice) Snd.playVoice(v, (i, t) => { if (inYuuka) speak(t, true); }, () => { if (inYuuka) { clearTimeout(bubT); bubT = setTimeout(hideBubble, 1600); } });
+  toast(`ユウカ「${line}」`, false);
+};
+
 const W = {
   record(full) {
     const t = today(), L = S.logs.filter(l => ymd(new Date(l.ts)) === t).sort((a, b) => a.ts - b.ts);
@@ -544,6 +588,36 @@ const W = {
         ${moneyDay ? `<div class="dayl"><div class="grp">${fmtDate(moneyDay)}</div>${dayList.length ? dayList.map(x => `<div class="item" data-id="${x.id}"><span class="t">${esc(x.text)} <small style="color:var(--sub)">${x.cat}</small></span><span class="tm" style="min-width:0">${yen(x.amount)}</span><button class="x" data-act="delMoney">×</button></div>`).join('') : '<div class="empty">この日の支出はなし</div>'}</div>` : ''}` : ''}
     </div>`;
   },
+  plan(full) {
+    const cyc = cycleOf(), key = planView === 'now' ? cyc.start : cyc.end, c = planCalc(key), t = today();
+    const head = `<div class="seg2"><button class="${planView === 'now' ? 'on' : ''}" data-act="pv" data-v="now">今の期間</button><button class="${planView === 'next' ? 'on' : ''}" data-act="pv" data-v="next">次の給料日から</button></div>
+      <div class="pdates en">${fmtDate(c.start)} 〜 ${fmtDate(ymd(addDays(parseYmd(c.end), -1)))}</div>`;
+    const nums = c.set ? `<div class="pnum"><div><span class="lbl">${c.isNow ? 'LEFT' : 'FREE'}</span><div class="big${c.free < 0 ? ' neg' : ''}">${yen(c.free)}</div><small>${c.isNow ? '使える残り' : '自由に使える額'}</small></div>
+        <div class="psub"><div><b>${yen(c.perDay)}</b><small>1日あたり</small></div>${c.isNow ? `<div><b class="${c.todayLeft < 0 ? 'neg' : ''}">${yen(c.todayLeft)}</b><small>今日使える</small></div><div><b>${yen(c.bal)}</b><small>口座残高（推定）</small></div><div><b>${c.daysLeft}日</b><small>次の給料日まで</small></div>` : `<div><b>${yen(c.payTotal)}</b><small>支払いの合計</small></div>`}</div></div>`
+      : '<div class="empty">手取りと支払いを入れると、使える残りが出るよ</div>';
+    const lastD = ymd(addDays(parseYmd(c.end), -1));
+    const form = planEdit === 'take' ? `<form class="addrow" data-f="take"><input name="v" inputmode="numeric" placeholder="手取り（円）" value="${c.P.take || ''}"><button class="btn">決定</button></form>`
+      : planEdit === 'pay' ? `<form class="pform" data-f="pay"><input name="n" placeholder="支払いの名前（例：カード）"><div class="addrow"><input name="v" inputmode="numeric" placeholder="金額"><input name="d" type="date" value="${c.isNow && t >= c.start ? t : c.start}" min="${c.start}" max="${lastD}"><button class="btn">追加</button></div></form>`
+      : planEdit === 'adj' ? `<form class="addrow" data-f="adj"><input name="v" inputmode="numeric" placeholder="今の口座残高（円）"><button class="btn">合わせる</button></form>` : '';
+    const btns = `<div class="pbtns"><button class="btn ghost" data-act="pe" data-v="take">手取り ${c.P.take ? yen(c.P.take) : '未入力'}</button><button class="btn ghost" data-act="pe" data-v="pay">＋ 支払い</button>${c.isNow ? '<button class="btn ghost" data-act="pe" data-v="adj">残高を合わせる</button>' : ''}</div>`;
+    const payList = c.pays.length ? c.pays.map(x => `<div class="item${c.isNow && x.date <= t ? ' done' : ''}" data-id="${x.id}"><span class="tm">${fmtDate(x.date)}</span><span class="t">${esc(x.name)}</span><span class="tm" style="min-width:0">${yen(x.amount)}</span>${full ? '<button class="x" data-act="delPay">×</button>' : ''}</div>`).join('') : '<div class="empty">支払いはまだないよ</div>';
+    let cal = '';
+    if (full) {
+      const s0 = parseYmd(c.start), days = Math.round((parseYmd(c.end) - s0) / 864e5);
+      const payBy = {}; c.pays.forEach(x => (payBy[x.date] ||= []).push(x));
+      const k = v => v >= 10000 ? Math.round(v / 1000) + 'k' : (v / 1000).toFixed(1) + 'k';
+      cal = `<div class="grp">CALENDAR</div><div class="heat pcal">${[...WD].map(w => `<div class="h">${w}</div>`).join('')}${[...Array(s0.getDay())].map(() => '<div class="c blank"></div>').join('')}${[...Array(days)].map((_, i) => {
+        const ds = ymd(addDays(s0, i)), past = c.isNow && ds < t, pd = payBy[ds], ps = pd ? pd.reduce((s, x) => s + x.amount, 0) : 0;
+        return `<button class="c${past ? ' past' : ''}${ds === t ? ' today' : ''}${ds === planDay ? ' sel' : ''}${pd ? ' pay' : ''}" data-act="pday" data-d="${ds}"><span>${i === 0 ? '★' : parseYmd(ds).getDate()}</span>${pd ? `<small class="r">-${k(ps)}</small>` : !past && c.set ? `<small>${k(Math.max(0, c.perDay))}</small>` : ''}</button>`;
+      }).join('')}</div>`;
+      if (planDay) {
+        const pd = c.pays.filter(x => x.date === planDay), sp = S.money.filter(x => x.date === planDay), ev = S.events.filter(e => e.date === planDay);
+        cal += `<div class="dayl"><div class="grp">${fmtDate(planDay)}</div>${[...pd.map(x => `<div class="item"><span class="t">支払い：${esc(x.name)}</span><span class="tm" style="min-width:0">${yen(x.amount)}</span></div>`), ...sp.map(x => `<div class="item"><span class="t">${esc(x.text)} <small style="color:var(--sub)">${x.cat}</small></span><span class="tm" style="min-width:0">${yen(x.amount)}</span></div>`), ...ev.map(e => `<div class="item"><span class="tm">${e.time || '--:--'}</span><span class="t">${esc(e.title)}</span></div>`)].join('') || '<div class="empty">この日はなにもないよ</div>'}</div>`;
+      }
+    }
+    return `<div class="card" data-w="plan"><div class="card-h"><div><span class="lbl">PAYDAY</span><b>給料の使い道</b></div>${!full ? '<button class="more" data-act="full">CALENDAR ›</button>' : ''}</div>
+      ${head}${nums}${btns}${form}<div class="grp">PAYMENTS</div>${payList}${cal}</div>`;
+  },
   diary(full) {
     const last = S.diary.slice(-1)[0];
     const vis = last ? last.replies.filter(r => r.due <= Date.now()) : [];
@@ -559,9 +633,10 @@ const renderBody = () => {
   const body = $('sheetBody'), snap = sheet.dataset.snap;
   if (snap === 'peek') { body.innerHTML = ''; return; }
   const full = snap === 'full', st = roomState(roomChar);
-  st.pins = st.pins.filter(k => W[k]);
+  const okW = k => W[k] && (!WIDGETS[k].only || WIDGETS[k].only === roomChar);
+  st.pins = st.pins.filter(okW);
   if (editPins) {
-    const all = Object.keys(WIDGETS), order = [...st.pins, ...all.filter(k => !st.pins.includes(k))];
+    const all = Object.keys(WIDGETS).filter(okW), order = [...st.pins, ...all.filter(k => !st.pins.includes(k))];
     body.innerHTML = `<div class="card pins"><div class="card-h"><div><span class="lbl">LAYOUT</span><b>この部屋に置く機能</b></div><button class="more" data-act="pinsDone">DONE</button></div>
       ${order.map(k => `<div class="item" data-k="${k}"><span class="t">${WIDGETS[k].ja}<small>${WIDGETS[k].en}</small></span>
         <button class="mv" data-act="up">▲</button><button class="mv" data-act="down">▼</button><button class="sw${st.pins.includes(k) ? ' on' : ''}" data-act="pin"></button></div>`).join('')}</div>`;
@@ -599,6 +674,23 @@ $('sheetBody').addEventListener('click', e => {
   else if (act === 'mday') { moneyDay = moneyDay === b.dataset.d ? null : b.dataset.d; renderBody(); }
   else if (act === 'mprev' || act === 'mnext') { const [y, m] = moneyMonth.split('-').map(Number); const d = new Date(y, m - 1 + (act === 'mnext' ? 1 : -1), 1); moneyMonth = ymd(d).slice(0, 7); moneyDay = null; renderBody(); }
   else if (act === 'openDiary') openDiary();
+  else if (act === 'pv') { planView = b.dataset.v; planEdit = null; planDay = null; renderBody(); }
+  else if (act === 'pe') { planEdit = planEdit === b.dataset.v ? null : b.dataset.v; renderBody(); setTimeout(() => $('sheetBody').querySelector('[data-w="plan"] form input')?.focus(), 50); }
+  else if (act === 'pday') { planDay = planDay === b.dataset.d ? null : b.dataset.d; renderBody(); }
+  else if (act === 'delPay') { const c = cycleOf(), key = planView === 'now' ? c.start : c.end, P = planOf(key); P.pays = P.pays.filter(x => x.id !== id); savePlans(); refreshAll(); }
+});
+
+// 給料の使い道のフォーム
+$('sheetBody').addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target, kind = f.dataset.f;
+  if (kind !== 'take' && kind !== 'pay' && kind !== 'adj') return;
+  const c = cycleOf(), key = planView === 'now' ? c.start : c.end, P = planOf(key);
+  const num = v => Math.round(+String(v || '').replace(/[^\d]/g, ''));
+  if (kind === 'take') { const v = num(f.v.value); if (!v) return; P.take = v; toast('手取りを決めました'); }
+  if (kind === 'pay') { const v = num(f.v.value), n = f.n.value.trim(); if (!v || !n) return; P.pays.push({ id: uid(), name: n, amount: v, date: f.d.value || key }); toast('支払いを追加しました'); }
+  if (kind === 'adj') { if (!f.v.value.trim()) return; P.adj = { b: num(f.v.value), at: Date.now() }; toast('残高を合わせました'); if (roomChar === 'yuuka') speak(pick(CHARS.yuuka.lines.saved)); }
+  savePlans(); planEdit = kind === 'pay' ? 'pay' : null; refreshAll(); setTimeout(scoldCheck, 400);
 });
 
 // 部屋のひとこと記録
@@ -658,10 +750,11 @@ const diaryCard = d => {
 };
 const postCard = p => {
   const c = p.char && CHARS[p.char];
-  const av = c ? `<img class="av" src="${avatarSrc(p.char)}" alt="">` : '<span class="av npc"><i></i></span>';
+  const g = !c && p.guest && GUESTS[p.guest];
+  const av = c ? `<img class="av" src="${avatarSrc(p.char)}" alt="">` : g ? `<span class="av gst" style="background:${g.col}">${g.name[0]}</span>` : '<span class="av npc"><i></i></span>';
   return `<article class="flc" data-pid="${p.id}">${av}<div class="main">
     <div class="hd"><b>${esc(c ? c.name : p.name)}</b><span class="ago">${ago(p.due)}</span></div><div class="hn">@${esc(c ? HANDLES[p.char] : p.handle)}</div>
-    <div class="tx">${esc(p.text)}</div>${p.img ? `<div class="pic" style="background-image:url('${p.img}')"></div>` : ''}
+    ${p.to ? `<div class="re">${esc(p.to)}さんへの返信</div>` : ''}<div class="tx">${esc(p.text)}</div>${p.img ? `<div class="pic" style="background-image:url('${p.img}')"></div>` : ''}
     <div class="ft"><button>${ICO_RT}<span>${p.rt}</span></button><button class="lk${p.liked ? ' on' : ''}" data-act="like">${ICO_LK}<span>${p.likes + (p.liked ? 1 : 0)}</span></button></div>
   </div></article>`;
 };
@@ -689,30 +782,70 @@ $('dcal').addEventListener('click', e => {
   if (b.dataset.act === 'all') diarySel = null; else diarySel = diarySel === b.dataset.d ? null : b.dataset.d;
   renderDiary();
 });
-// 1日1回、6人と住人の投稿を作る（GASがあればClaude、なければ定型文）
+// 1日3回（朝・昼・夜）、6人・ゲストの生徒・住人の投稿を作る（GASがあればClaude、なければ定型文）
+const FEED_SLOTS = [[7, '朝'], [12, '昼'], [19, '夜']];
+const pickWeighted = (ids, n) => { // 投稿頻度にあわせて n 人選ぶ
+  const pool = ids.slice(), out = [];
+  while (out.length < n && pool.length) {
+    const sum = pool.reduce((s, id) => s + (POST_FREQ[id] || .5), 0); let r = Math.random() * sum;
+    const i = pool.findIndex(id => (r -= (POST_FREQ[id] || .5)) <= 0); out.push(pool.splice(i < 0 ? 0 : i, 1)[0]);
+  }
+  return out;
+};
+const shuffle = a => a.slice().sort(() => Math.random() - 0.5);
+let feedBusy = false;
 const genFeed = async () => {
-  const t = today(); if (S.meta.feedDay === t) return;
-  S.meta.feedDay = t; save('meta');
-  const chars = CHAR_ORDER.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+  if (feedBusy) return; feedBusy = true;
+  try {
+    S.meta.feedDone ||= {};
+    const now = Date.now(), t = today(), y = ymd(addDays(new Date(), -1));
+    // 前日の夜の分（深夜に開いたとき用）＋今日の朝・昼・夜
+    for (const [d, h, label] of [[y, 19, '夜'], ...FEED_SLOTS.map(([h, l]) => [t, h, l])]) {
+      const at = parseYmd(d).getTime() + h * 3600e3, key = `${d}_${h}`;
+      if (S.meta.feedDone[key] || now < at) continue;
+      S.meta.feedDone[key] = 1; save('meta');
+      await genBatch(label, at);
+    }
+    Object.keys(S.meta.feedDone).forEach(k => { if (k.slice(0, 10) < ymd(addDays(new Date(), -3))) delete S.meta.feedDone[k]; }); save('meta');
+  } finally { feedBusy = false; }
+};
+const genBatch = async (label, base) => {
+  const chars = pickWeighted(CHAR_ORDER, 3 + (Math.random() < .5 ? 1 : 0));
+  const guests = shuffle(Object.keys(GUESTS)).slice(0, 2 + (Math.random() < .5 ? 1 : 0));
   let posts = null;
   if (gasOn()) {
     try {
-      const r = await callGas({ mode: 'feed', context: contextText(), chars: chars.map(id => ({ id, name: CHARS[id].name, persona: CHARS[id].persona })), npc: 5 });
+      const r = await callGas({ mode: 'feed', when: label, context: contextText(),
+        chars: chars.map(id => ({ id, name: CHARS[id].name, persona: CHARS[id].persona, handle: HANDLES[id] })),
+        guests: guests.map(id => ({ id, name: GUESTS[id].name, hint: GUESTS[id].hint, handle: GUESTS[id].handle })), npc: 3 });
       posts = (r.posts || []).filter(p => p.text);
     } catch (err) {}
   }
   if (!posts || !posts.length) {
-    const npc = NPC_POSTS.slice().sort(() => Math.random() - 0.5).slice(0, 5);
-    posts = [...chars.map(id => ({ char: id, text: pick(CHAR_POSTS[id]) })), ...npc.map(([name, handle, text]) => ({ name, handle, text }))];
+    const used = new Set(S.feed.map(p => p.text));
+    const fresh = list => { const f = list.filter(x => !used.has(x)); return pick(f.length ? f : list); };
+    posts = [...chars.map(id => ({ char: id, text: fresh(CHAR_POSTS[id]) })), ...guests.map(id => ({ guest: id, text: fresh(GUESTS[id].posts) })),
+      ...shuffle(NPC_POSTS).filter(x => !used.has(x[2])).slice(0, 3).map(([name, handle, text]) => ({ name, handle, text }))];
+    // ときどき投稿どうしで返信しあう
+    if (Math.random() < .6) {
+      const tgt = posts.find(p => p.char), from = tgt && pick([...CHAR_ORDER.filter(x => x !== tgt.char), ...guests]);
+      if (from) posts.push({ ...(CHARS[from] ? { char: from } : { guest: from }), to: CHARS[tgt.char].name, text: pick(['それ、わかります。', 'ふふ、またですか？', '今度いっしょに行きましょう。', '先生にも見せてあげたいですね。', 'ちゃんと休んでくださいね。']) });
+    }
   }
-  const now = Date.now();
-  posts.sort(() => Math.random() - 0.5).forEach((p, i) => {
-    const due = i < 2 ? now - (10 + Math.random() * 150) * 60e3 : now + Math.random() * 11 * 3600e3;
-    const c = p.char && CHARS[p.char];
-    S.feed.push({ id: uid(), char: c ? p.char : null, name: p.name || '名無しの生徒', handle: p.handle || 'kivotos_' + Math.floor(Math.random() * 9000 + 1000), text: p.text,
-      img: c && Math.random() < 0.35 ? pick(c.lobbies).poster : null, due, rt: Math.floor(Math.random() * (c ? 400 : 40)), likes: Math.floor(Math.random() * (c ? 900 : 90)), liked: false });
+  const nowTs = Date.now(), span = 4.5 * 3600e3;
+  const order = shuffle(posts.filter(p => !p.to)).concat(posts.filter(p => p.to));
+  order.forEach((p, i) => {
+    let due = base + Math.random() * span;
+    if (p.to) due = Math.max(...S.feed.slice(-order.length).map(x => x.due), base) + (5 + Math.random() * 40) * 60e3;
+    if (due < nowTs - 3 * 3600e3 && base + span < nowTs) due = nowTs - Math.random() * 3 * 3600e3; // あとから開いても古くなりすぎないように
+    const c = p.char && CHARS[p.char], g = !c && p.guest && GUESTS[p.guest];
+    S.feed.push({ id: uid(), char: c ? p.char : null, guest: g ? p.guest : null, to: p.to || null,
+      name: c ? '' : g ? g.name : (p.name || '名無しの生徒'), handle: c ? '' : g ? g.handle : (p.handle || 'kivotos_' + Math.floor(Math.random() * 9000 + 1000)), text: p.text,
+      img: c && !p.to && Math.random() < 0.3 ? pick(c.lobbies).poster : null, due,
+      rt: Math.floor(Math.random() * (c ? 400 : g ? 200 : 40)), likes: Math.floor(Math.random() * (c ? 900 : g ? 500 : 90)), liked: false });
   });
-  S.feed = S.feed.filter(p => now - p.due < 14 * 864e5).slice(-200); store.set('feed', S.feed);
+  S.feed = S.feed.filter(p => nowTs - p.due < 14 * 864e5).slice(-300); store.set('feed', S.feed);
+  if ($('diary').classList.contains('on')) renderDiary();
 };
 const cannedReply = (id, md) => {
   const c = CHARS[id].lines;
@@ -816,6 +949,7 @@ Promise.race([loadWeather(), new Promise(r => setTimeout(r, 2500))]).then(() => 
   renderStatus();
 });
 setInterval(renderStatus, 60000);
+setInterval(() => { if (!document.hidden) genFeed(); }, 10 * 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { morningCheck(); genFeed(); loadWeather(); checkReplies(); if ($('home').classList.contains('on')) { setAvatar(); renderStatus(); renderChat(); } } });
 addEventListener('resize', renderPeek);
 })();
