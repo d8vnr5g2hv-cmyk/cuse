@@ -1,5 +1,5 @@
 // cuse — キャラ・部屋・機能の定義
-const CUSE_VERSION = '0.3.0';
+const CUSE_VERSION = '0.3.2';
 
 // 天気（大阪・北浜あたり）
 const WEATHER_POS = { lat: 34.69, lon: 135.51 };
@@ -218,3 +218,8 @@ const NPC_POSTS = [
   ['自販機マニア', 'vending_lover', '見たことない味のジュース見つけた。勇気出して買ってみる'],
   ['通学路の観察者', 'route_watcher', '朝の空がピンクだった。いいことありそう'],
 ];
+
+// スプラッシュ（斜めの帯3枚）。各キャラ2種類：1〜3枚目がA、4〜6枚目がB。起動ごとにランダム
+const SPLASH_SETS = ['mika', 'hoshino', 'hina', 'mari', 'miyako', 'yuuka'];
+// 画像ごとの切り取り位置（縦長の画像は上寄り）。顔が切れていたらここを調整
+const SPLASH_POS = {"splash_hoshino_1.webp": "center 35%", "splash_hoshino_2.webp": "center 35%", "splash_hoshino_3.webp": "center 35%", "splash_hoshino_4.webp": "center 35%", "splash_hoshino_5.webp": "center 35%", "splash_hoshino_6.webp": "center 22%", "splash_mika_1.webp": "center 35%", "splash_mika_2.webp": "center 35%", "splash_mika_3.webp": "center 35%", "splash_mika_4.webp": "center 35%", "splash_mika_5.webp": "center 35%", "splash_mika_6.webp": "center 35%", "splash_hina_1.webp": "center 35%", "splash_hina_2.webp": "center 35%", "splash_hina_3.webp": "center 35%", "splash_hina_4.webp": "center 35%", "splash_hina_5.webp": "center 22%", "splash_hina_6.webp": "center 35%", "splash_mari_1.webp": "center 35%", "splash_mari_2.webp": "center 35%", "splash_mari_3.webp": "center 35%", "splash_mari_4.webp": "center 35%", "splash_mari_5.webp": "center 35%", "splash_mari_6.webp": "center 35%", "splash_miyako_1.webp": "center 35%", "splash_miyako_2.webp": "center 35%", "splash_miyako_3.webp": "center 22%", "splash_miyako_4.webp": "center 35%", "splash_miyako_5.webp": "center 22%", "splash_miyako_6.webp": "center 35%", "splash_yuuka_1.webp": "center 35%", "splash_yuuka_2.webp": "center 35%", "splash_yuuka_3.webp": "center 35%", "splash_yuuka_4.webp": "center 35%", "splash_yuuka_5.webp": "center 35%", "splash_yuuka_6.webp": "center 35%"};

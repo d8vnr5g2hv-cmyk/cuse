@@ -790,18 +790,13 @@ $('swVoice').onclick = () => { Snd.set('voice', !Snd.cfg.voice); syncSw(); };
 syncSw();
 setInterval(() => { if ($('diary').classList.contains('on')) renderDiary(); }, 30000);
 
-// ===== スプラッシュ（当番の子の写真3枚） =====
+// ===== スプラッシュ（横長の画像3枚を斜めの帯に重ねる） =====
 (() => {
-  const id = dutyFor(), c = CHARS[id];
+  const duty = dutyFor(), id = SPLASH_SETS.includes(duty) ? duty : pick(SPLASH_SETS), c = CHARS[id];
   document.documentElement.style.setProperty('--ac', c.accent); document.documentElement.style.setProperty('--ac2', c.accent2);
-  $('spDuty').textContent = `TODAY — ${c.en}`;
-  const W = innerWidth, H = innerHeight, w = Math.min(W * 0.5, H * 0.3), h = w * 4 / 3;
-  const slots = [
-    { x: W * 0.06, y: H * 0.07, r: -7, fx: '-60vw', fy: '-30vh', fr: '-30deg', d: .15 },
-    { x: W * 0.94 - w, y: H * 0.17, r: 6, fx: '60vw', fy: '-20vh', fr: '30deg', d: .35 },
-    { x: (W - w) / 2, y: H * 0.36, r: -2, fx: '0vw', fy: '50vh', fr: '-15deg', d: .55 },
-  ];
-  $('spCards').innerHTML = slots.map((sl, i) => `<div class="spc" style="left:${sl.x}px;top:${sl.y}px;width:${w}px;height:${h}px;--r:${sl.r}deg;--fx:${sl.fx};--fy:${sl.fy};--fr:${sl.fr};--d:${sl.d}s"><img src="splash_${id}_${i + 1}.webp" alt=""><i class="sh"></i></div>`).join('');
+  $('spDuty').textContent = `TODAY — ${CHARS[duty].en}`;
+  const set = Math.random() < 0.5 ? 0 : 3; // 2種類からランダム
+  $('spCards').innerHTML = [1, 2, 3].map(i => { const f = `splash_${id}_${set + i}.webp`; return `<div class="band"><img src="${f}" style="object-position:${SPLASH_POS[f] || 'center 35%'}" alt=""></div>`; }).join('');
   Snd.playBgm(BGM.home); // タップ後に流れる
   const go = () => {
     Snd.unlock();

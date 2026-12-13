@@ -405,3 +405,26 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .sp-tap{position:absolute;left:0;right:0;bottom:calc(var(--sab) + 64px);text-align:center;font-size:11px;font-weight:600;letter-spacing:.4em;color:var(--sub);opacity:0;animation:tapIn .6s 1.6s forwards,blinkT 2s 2.2s ease-in-out infinite}
 @keyframes tapIn{to{opacity:1}}
 @keyframes blinkT{0%,100%{opacity:1}50%{opacity:.35}}
+
+/* スプラッシュ：斜めの帯（Yohei's Lifeと同じ構図） */
+.sp-cards .band{position:absolute;inset:0;overflow:hidden;opacity:0;animation:bandIn .9s var(--ease) forwards}
+.sp-cards .band img{position:absolute;left:0;width:100%;object-fit:cover;display:block}
+.sp-cards .band:nth-child(1){clip-path:polygon(0 0,100% 0,100% 28.6%,0 34.6%);--bx:-40px;animation-delay:.1s}
+.sp-cards .band:nth-child(1) img{top:0;height:35%}
+.sp-cards .band:nth-child(2){clip-path:polygon(0 35.4%,100% 29.4%,100% 68.6%,0 62.6%);--bx:40px;animation-delay:.3s}
+.sp-cards .band:nth-child(2) img{top:29%;height:40%}
+.sp-cards .band:nth-child(3){clip-path:polygon(0 63.4%,100% 69.4%,100% 100%,0 100%);--bx:-40px;animation-delay:.5s}
+.sp-cards .band:nth-child(3) img{top:63%;height:37%}
+@keyframes bandIn{from{opacity:0;transform:translateX(var(--bx))}to{opacity:1;transform:none}}
+.sp-logo{bottom:auto;top:50%;transform:translateY(-50%);left:50%;right:auto;width:auto;margin-left:-110px;width:220px;padding:14px 0 12px;border-radius:22px;background:rgba(255,255,255,.62);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.8);box-shadow:0 10px 30px rgba(28,35,64,.18);animation:logoIn .8s var(--ease) .9s forwards}
+@keyframes logoIn{from{opacity:0;transform:translateY(-40%)}to{opacity:1;transform:translateY(-50%)}}
+.sp-logo b{font-size:52px}
+.sp-tap{color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.45)}
+.sp-logo{top:auto;bottom:calc(var(--sab) + 92px);transform:none;animation:slideUp .8s var(--ease) .9s forwards;padding:10px 0 9px;width:190px;margin-left:-95px}
+.sp-logo b{font-size:40px}
+.sp-tap{bottom:calc(var(--sab) + 52px)}
+
+/* ロゴは透過して、後ろの絵が見えるように */
+.sp-logo{background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.sp-logo b{color:#fff;text-shadow:0 2px 14px rgba(20,25,60,.55),0 0 2px rgba(20,25,60,.4)}
+.sp-logo span{color:rgba(255,255,255,.92);text-shadow:0 1px 8px rgba(20,25,60,.6)}
