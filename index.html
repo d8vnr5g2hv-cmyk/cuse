@@ -11,11 +11,12 @@
 <title>cuse</title>
 <link rel="apple-touch-icon" href="icon_180.png">
 <link rel="icon" type="image/png" href="icon_192.png">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/"}}</script>
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/200.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/600.css">
-<link rel="stylesheet" href="style.css?v=0.4.0">
+<link rel="stylesheet" href="style.css?v=0.6.0">
 </head>
 <body>
 
@@ -114,32 +115,89 @@
   </main>
 </section>
 
+<!-- ===== 今日のスケジュール ===== -->
+<section id="sched" class="screen">
+  <div class="sc-stage" id="scStage">
+    <canvas id="schedCv"></canvas>
+    <div class="sc-load en" id="scLoad">LOADING</div>
+    <header class="sc-head">
+      <button class="pill gl en" id="schedBack">‹ HOME</button>
+      <div class="sc-title gl"><span class="lbl">TODAY'S SCHEDULE</span><b class="en" id="scClock">--:--</b></div>
+    </header>
+    <div class="sc-bubble" id="scBubble"></div>
+    <div class="sc-now gl" id="scNowBox"><span class="lbl">NOW</span><b id="scNow">—</b><small id="scNowSub"></small></div>
+  </div>
+  <div class="sc-panel gl">
+    <div class="seg3" id="scTabs"><button data-t="today" class="on">今日</button><button data-t="weekday">平日の夜</button><button data-t="holiday">休日</button></div>
+    <div class="sc-kind" id="scKind"></div>
+    <div class="sc-list" id="scList"></div>
+  </div>
+</section>
+
+<!-- ===== シャーレラジオ ===== -->
+<section id="radio" class="screen">
+  <header class="rd-head"><button class="pill gl en" id="radioBack">‹ HOME</button><div class="rd-ttl"><span class="lbl">ON AIR</span><b>シャーレラジオ</b></div></header>
+  <div class="rd-stage gl">
+    <div class="rd-onair en" id="rdOn">ON AIR</div>
+    <div class="rd-faces"><img id="rdHost" alt=""><img id="rdGuest" alt="" class="g"></div>
+    <div class="rd-title" id="rdTitle">今日の放送</div>
+    <div class="rd-sub" id="rdSub"></div>
+    <div class="rd-line" id="rdLine"></div>
+    <div class="rd-bar"><i id="rdProg"></i></div>
+    <div class="rd-ctl"><button class="btn" id="rdPlay">▶ 聞く</button><button class="btn ghost" id="rdRe">最初から</button></div>
+  </div>
+  <div class="rd-panel gl">
+    <div class="lbl en">LETTER</div>
+    <form class="addrow" id="rdLetter"><input name="t" placeholder="おたよりを書く（次の回で読まれます）"><button class="btn">送る</button></form>
+    <div class="rd-pending" id="rdPending"></div>
+    <div class="lbl en" style="margin-top:12px">ARCHIVE</div>
+    <div id="rdList"></div>
+  </div>
+</section>
+
+<!-- ===== キッチン ===== -->
+<section id="kitchen" class="screen">
+  <header class="rd-head"><button class="pill gl en" id="kitBack">‹ HOME</button><div class="rd-ttl"><span class="lbl">KITCHEN</span><b>キッチン</b></div></header>
+  <div class="kt-card gl" id="ktToday"></div>
+  <div class="kt-card gl" id="ktShop"></div>
+  <div class="kt-card gl" id="ktHome"></div>
+  <div class="kt-card gl" id="ktPref"></div>
+</section>
+
 <!-- ===== メニュー ===== -->
 <div class="scrim" id="scrim"></div>
 <aside class="drawer gl" id="drawer">
   <div class="lbl en">MENU</div>
   <h2 class="en">cuse</h2>
-  <div class="lbl en" style="margin-top:6px">ROOMS</div>
+  <div class="play">
+    <button class="ptile wide" data-act="sched"><i class="pi pi-sc"></i><b>今日のスケジュール</b><small class="en">TODAY</small></button>
+    <button class="ptile wide kt" data-act="kitchen"><i class="pi pi-kt"></i><b>キッチン</b><small class="en">KITCHEN</small></button>
+    <button class="ptile" data-act="diary"><i class="pi pi-cl"></i><b>CuLink</b><small class="en">SNS · DIARY</small></button>
+    <button class="ptile" data-act="radio"><i class="pi pi-rd"></i><b>ラジオ</b><small class="en">RADIO</small></button>
+    <button class="ptile" data-act="rhythm"><i class="pi pi-rh"></i><b>リズムゲーム</b><small class="en">RHYTHM</small></button>
+    <button class="ptile" data-act="slot"><i class="pi pi-sl"></i><b>スロット</b><small class="en">SLOT</small></button>
+  </div>
+  <div class="lbl en" style="margin-top:16px">ROOMS</div>
   <div class="roomlist" id="roomlist"></div>
-  <button class="dbtn" data-act="diary">CuLink（日記・SNS）</button>
-  <div class="lbl en" style="margin-top:18px">SETTINGS</div>
-  <label class="field"><span>GASのURL</span><input id="gasUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
-  <label class="field"><span>合言葉（APP_TOKEN）</span><input id="gasToken" placeholder="GASに設定した合言葉"></label>
-  <div class="row2"><button class="btn" data-act="saveGas">保存</button><button class="btn ghost" data-act="testGas">接続テスト</button></div>
-  <p class="gasstate" id="gasState"></p>
-  <div class="lbl en" style="margin-top:18px">SOUND</div>
+  <div class="lbl en" style="margin-top:16px">SOUND</div>
   <div class="srow"><span>BGM</span><button class="sw" id="swBgm"></button></div>
   <div class="srow"><span>ボイス</span><button class="sw" id="swVoice"></button></div>
-  <button class="dbtn danger" data-act="clearAll">すべてのデータを消す</button>
+  <details class="settings">
+    <summary><span class="lbl en">SETTINGS</span><span class="gasstate" id="gasState"></span></summary>
+    <label class="field"><span>GASのURL</span><input id="gasUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label class="field"><span>合言葉（APP_TOKEN）</span><input id="gasToken" placeholder="GASに設定した合言葉"></label>
+    <div class="row2"><button class="btn" data-act="saveGas">保存</button><button class="btn ghost" data-act="testGas">接続テスト</button></div>
+    <button class="dbtn danger" data-act="clearAll">すべてのデータを消す</button>
+  </details>
   <p class="ver en" id="ver"></p>
 </aside>
 
 <div class="toast" id="toast"></div>
 <div class="fx" id="fx"></div>
 
-<script src="data.js?v=0.4.0"></script>
-<script src="voices.js?v=0.4.0"></script>
-<script src="audio.js?v=0.4.0"></script>
-<script src="app.js?v=0.4.0"></script>
+<script src="data.js?v=0.6.0"></script>
+<script src="voices.js?v=0.6.0"></script>
+<script src="audio.js?v=0.6.0"></script>
+<script src="app.js?v=0.6.0"></script>
 </body>
 </html>

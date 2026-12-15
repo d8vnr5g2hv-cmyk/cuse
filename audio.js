@@ -74,6 +74,8 @@ const Snd = (() => {
   return {
     unlock, playBgm, stopBgm, playVoice, stopVoice, load,
     get ready() { return !!ctx && ctx.state === 'running'; },
+    get ctx() { init(); return ctx; },
+    get out() { init(); return master; },
     get cfg() { return cfg; },
     set(k, v) { cfg[k] = v; saveCfg(); if (k === 'bgm') { if (v && wantBgm) playBgm(wantBgm, 0.8); else if (!v) stopBgm(); } if (k === 'voice' && !v) stopVoice(); },
   };

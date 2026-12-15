@@ -240,7 +240,7 @@ const contextText = () => {
   const lg = S.logs.filter(l => ymd(new Date(l.ts)) === t).sort((a, b) => a.ts - b.ts).map(l => `・${hm(new Date(l.ts))} ${l.text}`).join('\n') || 'なし';
   const mt = monthItems(t.slice(0, 7)).reduce((s, x) => s + x.amount, 0);
   const last = S.diary.slice(-1)[0];
-  return `今: ${fmtDate(t)} ${hm(now)}\n天気（大阪）: ${wxText() || '不明'}\n今日の当番: ${CHARS[dutyFor()].name}\n給料日まで: ${daysToPayday()}日\n\n[やること]\n${open}\n\n[1週間の予定]\n${ev}\n\n[今日の記録]\n${lg}\n\n[今月の支出合計] ${yen(mt)}\n[最新の日記] ${last ? `${fmtDate(last.date)} 気分:${moodLabel(last.mood)} ${last.text.slice(0, 120)}` : 'なし'}`;
+  return `今: ${fmtDate(t)} ${hm(now)}\n天気（大阪）: ${wxText() || '不明'}\n今日の当番: ${CHARS[dutyFor()].name}\n給料日まで: ${daysToPayday()}日\nいまの過ごし方: ${(() => { const c = curBlock(); return c.cur ? `${c.cur.name}（${fmtM(c.cur.m % 1440)}〜${fmtM((c.cur.m + c.cur.min) % 1440)}）` : 'なし'; })()}\n\n[やること]\n${open}\n\n[1週間の予定]\n${ev}\n\n[今日の記録]\n${lg}\n\n[今月の支出合計] ${yen(mt)}\n[最新の日記] ${last ? `${fmtDate(last.date)} 気分:${moodLabel(last.mood)} ${last.text.slice(0, 120)}` : 'なし'}`;
 };
 const moodLabel = k => (MOODS.find(m => m.k === k) || MOODS[2]).label;
 
@@ -262,7 +262,7 @@ const renderStatus = () => {
   const d = new Date(), t = today();
   const evN = S.events.filter(e => e.date === t).length;
   const w = S.weather && S.weather.date === t ? `<span class="sep"></span><span class="w">${WX(S.weather.code)[0]} ${Math.round(S.weather.max)}°/${Math.round(S.weather.min)}°</span>` : '';
-  $('status').innerHTML = `<span class="d">${d.getMonth() + 1}/${d.getDate()} ${['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()]}</span>${w}<span class="sep"></span><span class="duty">当番 <b>${CHARS[dutyFor()].name}</b></span><span class="sep"></span><span>予定 ${evN}</span>${(() => { const c = planCalc(); return c.set ? `<span class="sep"></span><span>今日 <b class="${c.todayLeft < 0 ? 'neg' : ''}">${yen(c.todayLeft)}</b></span>` : ''; })()}`;
+  $('status').innerHTML = `<span class="d">${d.getMonth() + 1}/${d.getDate()} ${['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()]}</span>${w}<span class="sep"></span><span class="duty">当番 <b>${CHARS[dutyFor()].name}</b></span><span class="sep"></span><span>予定 ${evN}</span>${(() => { const c = curBlock(); return c.cur ? `<span class="sep"></span><button class="nowchip" data-sched>いま <b>${esc(c.cur.name)}</b></button>` : ''; })()}${(() => { const c = planCalc(); return c.set ? `<span class="sep"></span><span>今日 <b class="${c.todayLeft < 0 ? 'neg' : ''}">${yen(c.todayLeft)}</b></span>` : ''; })()}`;
 };
 
 // 話し相手の切り替え
@@ -381,6 +381,8 @@ const show = id => {
   if (id === 'home') { setAccent(homeChar); renderStatus(); renderChat(); Snd.playBgm(BGM.home, 1.2); }
   if (id === 'diary') Snd.playBgm(BGM.home, 1.2);
   if (id !== 'room') { $('lobbyV').pause(); hideBubble(); Snd.stopVoice(); }
+  if (id !== 'sched' && typeof S3 !== 'undefined' && S3) S3.stop();
+  if (id !== 'radio' && typeof rdStop === 'function') rdStop();
 };
 
 // ===== 部屋 =====
@@ -504,24 +506,41 @@ const cycleOf = (d = new Date()) => { // [給料日, 次の給料日)
   const en = paydayOf(st.getFullYear(), st.getMonth() + 1);
   return { start: ymd(st), end: ymd(en) };
 };
-const planOf = key => (S.plans[key] ||= { take: 0, pays: [], adj: null });
+const planOf = key => { const P = (S.plans[key] ||= { take: 0, pays: [], adj: null }); P.wants ||= []; return P; };
 let planView = 'now', planEdit = null, planDay = null, lastScold = 0;
+// 計算のしかた
+// ・使えるお金（基準額）＝ 手取り − 支払い − 買う予定（絶対・買ったもの）。残高を合わせたら、その時点の残高から出し直す
+// ・1日の基本額 ＝ 基準額 ÷ 基準日から次の給料日までの日数（期間中は固定）
+// ・繰り越し ＝ 基準日から昨日までの「基本額 − その日使った額」の合計（使わなかった分は翌日に足される）
+// ・今日使える ＝ 基本額 ＋ 繰り越し − 今日使った額
+// ・買う予定の「絶対」は先に取っておき、買ったらそこから出す（毎日の分は減らない）。「できたら」を買ったら、その日の支出になる
 const planCalc = key => {
   const cyc = cycleOf(), start = key || cyc.start;
   const endD = start === cyc.start ? cyc.end : ymd(paydayOf(parseYmd(start).getFullYear(), parseYmd(start).getMonth() + 1));
   const P = planOf(start), t = today(), isNow = start === cyc.start;
   const pays = P.pays.filter(x => x.date >= start && x.date < endD).sort((a, b) => a.date.localeCompare(b.date));
   const payTotal = pays.reduce((s, x) => s + x.amount, 0);
-  const startTs = parseYmd(start).getTime();
-  const spendsSince = ts => S.money.filter(x => (x.at || parseYmd(x.date).getTime()) >= ts && x.date >= start && x.date < endD).reduce((s, x) => s + x.amount, 0);
-  let free;
-  if (isNow && P.adj && P.adj.at >= startTs) { const ad = ymd(new Date(P.adj.at)); free = P.adj.b - pays.filter(x => x.date > ad).reduce((s, x) => s + x.amount, 0) - spendsSince(P.adj.at); }
-  else free = P.take - payTotal - (isNow ? spendsSince(startTs) : 0);
-  const unpaid = pays.filter(x => !isNow || x.date > t).reduce((s, x) => s + x.amount, 0);
-  const daysLeft = isNow ? Math.max(1, Math.round((parseYmd(endD) - parseYmd(t)) / 864e5)) : Math.round((parseYmd(endD) - parseYmd(start)) / 864e5);
-  const spentToday = isNow ? S.money.filter(x => x.date === t).reduce((s, x) => s + x.amount, 0) : 0;
-  const perDay = Math.floor((free + spentToday) / daysLeft);
-  return { start, end: endD, P, pays, payTotal, free, bal: free + unpaid, daysLeft, perDay, todayLeft: perDay - spentToday, spentToday, isNow, set: P.take > 0 || !!P.adj };
+  const wants = P.wants.slice().sort((a, b) => (b.must - a.must) || (a.date || '9').localeCompare(b.date || '9'));
+  const reserve = wants.filter(w => w.must).reduce((s, w) => s + w.amount, 0);
+  const daily = S.money.filter(x => !x.wid && x.date >= start && x.date < endD);
+  const adj = isNow && P.adj && P.adj.at >= parseYmd(start).getTime() ? P.adj : null;
+  const anchor = adj ? ymd(new Date(adj.at)) : start;
+  const spentOn = d => daily.filter(x => x.date === d && (!adj || d !== anchor || (x.at || 0) >= adj.at)).reduce((s, x) => s + x.amount, 0);
+  const unpaidAfter = d => pays.filter(x => x.date > d).reduce((s, x) => s + x.amount, 0);
+  // 残高合わせのあとに買った予定の分は残高から引かれていないので、取っておく額は「合わせた後に買ったもの＋まだのもの」
+  const reserveAdj = adj ? wants.filter(w => w.must && !w.bought || (w.bought && (w.boughtAt || 0) >= adj.at)).reduce((s, w) => s + w.amount, 0) : reserve;
+  const amount = adj ? adj.b - unpaidAfter(anchor) - reserveAdj : P.take - payTotal - reserve;
+  const days = Math.max(1, Math.round((parseYmd(endD) - parseYmd(anchor)) / 864e5));
+  const base = Math.floor(amount / days);
+  let carry = 0, spentAll = 0;
+  if (isNow) for (let d = anchor; d < t; d = ymd(addDays(parseYmd(d), 1))) { const s = spentOn(d); carry += base - s; spentAll += s; }
+  const spentToday = isNow ? spentOn(t) : 0; spentAll += spentToday;
+  const todayAllow = base + carry, todayLeft = todayAllow - spentToday;
+  const free = amount - spentAll;
+  const unpaid = isNow ? unpaidAfter(t) : payTotal;
+  const mustLeft = wants.filter(w => w.must && !w.bought).reduce((s, w) => s + w.amount, 0);
+  const daysLeft = isNow ? Math.max(1, Math.round((parseYmd(endD) - parseYmd(t)) / 864e5)) : days;
+  return { start, end: endD, P, pays, payTotal, wants, reserve, mustLeft, free, bal: free + unpaid + mustLeft, daysLeft, base, carry, perDay: base, todayAllow, todayLeft, spentToday, isNow, set: P.take > 0 || !!adj };
 };
 const savePlans = () => store.set('plans', S.plans);
 // 使いすぎたらユウカに怒られる（3時間に1回まで）。ボイス8番
@@ -590,33 +609,46 @@ const W = {
   },
   plan(full) {
     const cyc = cycleOf(), key = planView === 'now' ? cyc.start : cyc.end, c = planCalc(key), t = today();
-    const head = `<div class="seg2"><button class="${planView === 'now' ? 'on' : ''}" data-act="pv" data-v="now">今の期間</button><button class="${planView === 'next' ? 'on' : ''}" data-act="pv" data-v="next">次の給料日から</button></div>
-      <div class="pdates en">${fmtDate(c.start)} 〜 ${fmtDate(ymd(addDays(parseYmd(c.end), -1)))}</div>`;
-    const nums = c.set ? `<div class="pnum"><div><span class="lbl">${c.isNow ? 'LEFT' : 'FREE'}</span><div class="big${c.free < 0 ? ' neg' : ''}">${yen(c.free)}</div><small>${c.isNow ? '使える残り' : '自由に使える額'}</small></div>
-        <div class="psub"><div><b>${yen(c.perDay)}</b><small>1日あたり</small></div>${c.isNow ? `<div><b class="${c.todayLeft < 0 ? 'neg' : ''}">${yen(c.todayLeft)}</b><small>今日使える</small></div><div><b>${yen(c.bal)}</b><small>口座残高（推定）</small></div><div><b>${c.daysLeft}日</b><small>次の給料日まで</small></div>` : `<div><b>${yen(c.payTotal)}</b><small>支払いの合計</small></div>`}</div></div>`
-      : '<div class="empty">手取りと支払いを入れると、使える残りが出るよ</div>';
     const lastD = ymd(addDays(parseYmd(c.end), -1));
+    const head = `<div class="seg2"><button class="${planView === 'now' ? 'on' : ''}" data-act="pv" data-v="now">今の期間</button><button class="${planView === 'next' ? 'on' : ''}" data-act="pv" data-v="next">次の給料日から</button></div>
+      <div class="pdates en">${fmtDate(c.start)} 〜 ${fmtDate(lastD)}</div>`;
+    const sgn = v => (v >= 0 ? '＋' : '−') + yen(Math.abs(v));
+    const nums = !c.set ? '<div class="empty">手取りと支払いを入れると、使えるお金が出るよ</div>'
+      : c.isNow ? `<div class="mtoday"><span class="lbl">TODAY</span><div class="big${c.todayLeft < 0 ? ' neg' : ''}">${yen(c.todayLeft)}</div><small>今日好きに使える</small>
+          <div class="mrow"><span>基本 ${yen(c.base)}</span><span class="${c.carry < 0 ? 'neg' : 'pos'}">繰り越し ${sgn(c.carry)}</span>${c.spentToday ? `<span>今日使った ${yen(c.spentToday)}</span>` : ''}</div></div>
+        <div class="psub"><div class="mfree"><b class="${c.free < 0 ? 'neg' : ''}">${yen(c.free)}</b><small>期間の残り</small></div><div class="mbal"><b>${yen(c.bal)}</b><small>口座残高（推定）</small></div><div><b>${c.daysLeft}日</b><small>次の給料日まで</small></div><div><b>${yen(c.mustLeft)}</b><small>取っておく額</small></div></div>`
+      : `<div class="mtoday"><span class="lbl">PER DAY</span><div class="big${c.base < 0 ? ' neg' : ''}">${yen(c.base)}</div><small>1日に使える基本額</small></div>
+        <div class="psub"><div class="mfree"><b class="${c.free < 0 ? 'neg' : ''}">${yen(c.free)}</b><small>自由に使える額</small></div><div><b>${yen(c.payTotal)}</b><small>支払いの合計</small></div></div>`;
     const form = planEdit === 'take' ? `<form class="addrow" data-f="take"><input name="v" inputmode="numeric" placeholder="手取り（円）" value="${c.P.take || ''}"><button class="btn">決定</button></form>`
       : planEdit === 'pay' ? `<form class="pform" data-f="pay"><input name="n" placeholder="支払いの名前（例：カード）"><div class="addrow"><input name="v" inputmode="numeric" placeholder="金額"><input name="d" type="date" value="${c.isNow && t >= c.start ? t : c.start}" min="${c.start}" max="${lastD}"><button class="btn">追加</button></div></form>`
+      : planEdit === 'want' ? `<form class="pform" data-f="want"><input name="n" placeholder="買いたいもの（例：推しグッズ）"><div class="addrow"><input name="v" inputmode="numeric" placeholder="金額"><input name="d" type="date" min="${c.start}" max="${lastD}"><button class="btn">追加</button></div>
+          <div class="must"><label><input type="radio" name="m" value="1" checked><span class="tg must1">絶対ほしい</span></label><label><input type="radio" name="m" value="0"><span class="tg must0">できたら</span></label></div></form>`
       : planEdit === 'adj' ? `<form class="addrow" data-f="adj"><input name="v" inputmode="numeric" placeholder="今の口座残高（円）"><button class="btn">合わせる</button></form>` : '';
-    const btns = `<div class="pbtns"><button class="btn ghost" data-act="pe" data-v="take">手取り ${c.P.take ? yen(c.P.take) : '未入力'}</button><button class="btn ghost" data-act="pe" data-v="pay">＋ 支払い</button>${c.isNow ? '<button class="btn ghost" data-act="pe" data-v="adj">残高を合わせる</button>' : ''}</div>`;
+    const btns = `<div class="pbtns"><button class="btn ghost" data-act="pe" data-v="take">手取り ${c.P.take ? yen(c.P.take) : '未入力'}</button><button class="btn ghost" data-act="pe" data-v="pay">＋ 支払い</button><button class="btn ghost" data-act="pe" data-v="want">＋ 買う予定</button>${c.isNow ? '<button class="btn ghost" data-act="pe" data-v="adj">残高を合わせる</button>' : ''}</div>`;
+    const wantList = c.wants.length ? c.wants.map(w => {
+      const can = c.isNow && !w.must && !w.bought ? (c.todayLeft >= w.amount ? '<em class="okc">今日の分で買える</em>' : c.free - c.mustLeft >= w.amount ? `<em>今日の分にあと${yen(w.amount - Math.max(0, c.todayLeft))}</em>` : '<em class="ngc">今はきびしい</em>') : '';
+      return `<div class="item want${w.bought ? ' done' : ''}" data-id="${w.id}"><span class="tg must${w.must ? 1 : 0}">${w.must ? '絶対' : 'できたら'}</span><span class="t">${esc(w.name)}<small>${w.date ? fmtDate(w.date) : ''}${w.bought ? ' 買った' : ''}</small>${can}</span><span class="tm" style="min-width:0">${yen(w.amount)}</span>${!w.bought && c.isNow ? '<button class="buy" data-act="buyWant">買った</button>' : ''}${full ? '<button class="x" data-act="delWant">×</button>' : ''}</div>`;
+    }).join('') : '<div class="empty">買う予定はまだないよ</div>';
     const payList = c.pays.length ? c.pays.map(x => `<div class="item${c.isNow && x.date <= t ? ' done' : ''}" data-id="${x.id}"><span class="tm">${fmtDate(x.date)}</span><span class="t">${esc(x.name)}</span><span class="tm" style="min-width:0">${yen(x.amount)}</span>${full ? '<button class="x" data-act="delPay">×</button>' : ''}</div>`).join('') : '<div class="empty">支払いはまだないよ</div>';
     let cal = '';
     if (full) {
       const s0 = parseYmd(c.start), days = Math.round((parseYmd(c.end) - s0) / 864e5);
       const payBy = {}; c.pays.forEach(x => (payBy[x.date] ||= []).push(x));
+      const wantBy = {}; c.wants.forEach(w => w.date && (wantBy[w.date] ||= []).push(w));
       const k = v => v >= 10000 ? Math.round(v / 1000) + 'k' : (v / 1000).toFixed(1) + 'k';
+      const spent = d => S.money.filter(x => !x.wid && x.date === d).reduce((s, x) => s + x.amount, 0);
       cal = `<div class="grp">CALENDAR</div><div class="heat pcal">${[...WD].map(w => `<div class="h">${w}</div>`).join('')}${[...Array(s0.getDay())].map(() => '<div class="c blank"></div>').join('')}${[...Array(days)].map((_, i) => {
-        const ds = ymd(addDays(s0, i)), past = c.isNow && ds < t, pd = payBy[ds], ps = pd ? pd.reduce((s, x) => s + x.amount, 0) : 0;
-        return `<button class="c${past ? ' past' : ''}${ds === t ? ' today' : ''}${ds === planDay ? ' sel' : ''}${pd ? ' pay' : ''}" data-act="pday" data-d="${ds}"><span>${i === 0 ? '★' : parseYmd(ds).getDate()}</span>${pd ? `<small class="r">-${k(ps)}</small>` : !past && c.set ? `<small>${k(Math.max(0, c.perDay))}</small>` : ''}</button>`;
+        const ds = ymd(addDays(s0, i)), past = c.isNow && ds < t, pd = payBy[ds], ps = pd ? pd.reduce((s, x) => s + x.amount, 0) : 0, sp = past ? spent(ds) : 0;
+        const sub = pd ? `<small class="r">-${k(ps)}</small>` : past ? `<small class="${sp > c.base ? 'r' : 'g'}">${sp > c.base ? '使いすぎ' : '◯'}</small>` : c.set ? `<small>${k(Math.max(0, c.base))}</small>` : '';
+        return `<button class="c${past ? ' past' : ''}${ds === t ? ' today' : ''}${ds === planDay ? ' sel' : ''}${pd ? ' pay' : ''}${wantBy[ds] ? ' wnt' : ''}" data-act="pday" data-d="${ds}"><span>${i === 0 ? '★' : parseYmd(ds).getDate()}</span>${sub}</button>`;
       }).join('')}</div>`;
       if (planDay) {
-        const pd = c.pays.filter(x => x.date === planDay), sp = S.money.filter(x => x.date === planDay), ev = S.events.filter(e => e.date === planDay);
-        cal += `<div class="dayl"><div class="grp">${fmtDate(planDay)}</div>${[...pd.map(x => `<div class="item"><span class="t">支払い：${esc(x.name)}</span><span class="tm" style="min-width:0">${yen(x.amount)}</span></div>`), ...sp.map(x => `<div class="item"><span class="t">${esc(x.text)} <small style="color:var(--sub)">${x.cat}</small></span><span class="tm" style="min-width:0">${yen(x.amount)}</span></div>`), ...ev.map(e => `<div class="item"><span class="tm">${e.time || '--:--'}</span><span class="t">${esc(e.title)}</span></div>`)].join('') || '<div class="empty">この日はなにもないよ</div>'}</div>`;
+        const pd = c.pays.filter(x => x.date === planDay), wd = c.wants.filter(w => w.date === planDay), sp = S.money.filter(x => x.date === planDay), ev = S.events.filter(e => e.date === planDay);
+        cal += `<div class="dayl"><div class="grp">${fmtDate(planDay)}</div>${[...pd.map(x => `<div class="item"><span class="t">支払い：${esc(x.name)}</span><span class="tm" style="min-width:0">${yen(x.amount)}</span></div>`), ...wd.map(w => `<div class="item"><span class="tg must${w.must ? 1 : 0}">${w.must ? '絶対' : 'できたら'}</span><span class="t">${esc(w.name)}</span><span class="tm" style="min-width:0">${yen(w.amount)}</span></div>`), ...sp.map(x => `<div class="item"><span class="t">${esc(x.text)} <small style="color:var(--sub)">${x.cat}</small></span><span class="tm" style="min-width:0">${yen(x.amount)}</span></div>`), ...ev.map(e => `<div class="item"><span class="tm">${e.time || '--:--'}</span><span class="t">${esc(e.title)}</span></div>`)].join('') || '<div class="empty">この日はなにもないよ</div>'}</div>`;
       }
     }
-    return `<div class="card" data-w="plan"><div class="card-h"><div><span class="lbl">PAYDAY</span><b>給料の使い道</b></div>${!full ? '<button class="more" data-act="full">CALENDAR ›</button>' : ''}</div>
-      ${head}${nums}${btns}${form}<div class="grp">PAYMENTS</div>${payList}${cal}</div>`;
+    return `<div class="card mcard" data-w="plan"><div class="card-h"><div><span class="lbl">PAYDAY</span><b>給料の使い道</b></div>${!full ? '<button class="more" data-act="full">CALENDAR ›</button>' : ''}</div>
+      ${head}${nums}${btns}${form}<div class="grp">WANTS</div>${wantList}<div class="grp">PAYMENTS</div>${payList}${cal}</div>`;
   },
   diary(full) {
     const last = S.diary.slice(-1)[0];
@@ -677,6 +709,19 @@ $('sheetBody').addEventListener('click', e => {
   else if (act === 'pv') { planView = b.dataset.v; planEdit = null; planDay = null; renderBody(); }
   else if (act === 'pe') { planEdit = planEdit === b.dataset.v ? null : b.dataset.v; renderBody(); setTimeout(() => $('sheetBody').querySelector('[data-w="plan"] form input')?.focus(), 50); }
   else if (act === 'pday') { planDay = planDay === b.dataset.d ? null : b.dataset.d; renderBody(); }
+  else if (act === 'buyWant' || act === 'delWant') {
+    const c = cycleOf(), key = planView === 'now' ? c.start : c.end, P = planOf(key), w = P.wants.find(x => x.id === id); if (!w) return;
+    if (act === 'delWant') { P.wants = P.wants.filter(x => x !== w); S.money = S.money.filter(x => x.wid !== w.id); save('money'); }
+    else {
+      w.bought = true; w.boughtAt = Date.now();
+      // 絶対のものは取っておいた分から出す（毎日の分は減らない）。できたらは今日の分から使う
+      S.money.push({ id: uid(), date: today(), amount: w.amount, cat: guessCat(w.name), text: w.name, at: Date.now(), ...(w.must ? { wid: w.id } : {}) }); save('money');
+      if (!w.must) w.bought = 'daily';
+      toast(`${w.name}を買いました`);
+      setTimeout(scoldCheck, 500);
+    }
+    savePlans(); refreshAll();
+  }
   else if (act === 'delPay') { const c = cycleOf(), key = planView === 'now' ? c.start : c.end, P = planOf(key); P.pays = P.pays.filter(x => x.id !== id); savePlans(); refreshAll(); }
 });
 
@@ -684,13 +729,14 @@ $('sheetBody').addEventListener('click', e => {
 $('sheetBody').addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, kind = f.dataset.f;
-  if (kind !== 'take' && kind !== 'pay' && kind !== 'adj') return;
+  if (kind !== 'take' && kind !== 'pay' && kind !== 'adj' && kind !== 'want') return;
   const c = cycleOf(), key = planView === 'now' ? c.start : c.end, P = planOf(key);
   const num = v => Math.round(+String(v || '').replace(/[^\d]/g, ''));
   if (kind === 'take') { const v = num(f.v.value); if (!v) return; P.take = v; toast('手取りを決めました'); }
   if (kind === 'pay') { const v = num(f.v.value), n = f.n.value.trim(); if (!v || !n) return; P.pays.push({ id: uid(), name: n, amount: v, date: f.d.value || key }); toast('支払いを追加しました'); }
+  if (kind === 'want') { const v = num(f.v.value), n = f.n.value.trim(); if (!v || !n) return; P.wants.push({ id: uid(), name: n, amount: v, date: f.d.value || '', must: f.m.value === '1', bought: false }); toast('買う予定に入れました'); }
   if (kind === 'adj') { if (!f.v.value.trim()) return; P.adj = { b: num(f.v.value), at: Date.now() }; toast('残高を合わせました'); if (roomChar === 'yuuka') speak(pick(CHARS.yuuka.lines.saved)); }
-  savePlans(); planEdit = kind === 'pay' ? 'pay' : null; refreshAll(); setTimeout(scoldCheck, 400);
+  savePlans(); planEdit = kind === 'pay' || kind === 'want' ? kind : null; refreshAll(); setTimeout(scoldCheck, 400);
 });
 
 // 部屋のひとこと記録
@@ -718,6 +764,331 @@ $('quick').addEventListener('submit', async e => {
 // ===== 日記 =====
 let diarySel = null, mood = 3;
 const openDiary = () => { show('diary'); setAccent(homeChar); renderDiary(); markSeen(); };
+
+// ===== 今日のスケジュール =====
+const schedInit = () => {
+  const mk = list => list.map(x => ({ id: uid(), ...x }));
+  const v = store.get('sched', null) || { weekday: mk(SCHED_DEFAULT.weekday), holiday: mk(SCHED_DEFAULT.holiday), over: {}, kind: {}, done: {} };
+  v.over ||= {}; v.kind ||= {}; v.done ||= {};
+  return v;
+};
+S.sched = schedInit();
+const saveSched = () => store.set('sched', S.sched);
+const schedNow = (d = new Date()) => { // 深夜4時までは前の日の続きとして扱う
+  let date = new Date(d), mins = d.getHours() * 60 + d.getMinutes();
+  if (d.getHours() < 4) { date = addDays(d, -1); mins += 1440; }
+  return { date: ymd(date), mins };
+};
+const dayKind = date => S.sched.kind[date] || ([0, 6].includes(parseYmd(date).getDay()) ? 'holiday' : 'weekday');
+const listFor = date => (S.sched.over[date] || S.sched[dayKind(date)]).slice().sort((a, b) => a.m - b.m);
+const catOf = name => (SCHED_CATS.find(([, re]) => re.test(name || '')) || ['free'])[0];
+const fmtM = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const curBlock = (d = new Date()) => {
+  const { date, mins } = schedNow(d), list = listFor(date);
+  const cur = list.find(x => x.m <= mins && mins < x.m + x.min) || null;
+  const next = list.find(x => x.m > mins) || null;
+  return { date, mins, list, cur, next, cat: cur ? catOf(cur.name) : list.length && mins < list[0].m ? 'none' : 'free' };
+};
+const schedLine = (ch, cat) => pick((SCHED_LINES[ch] || SCHED_LINES.mika)[cat === 'none' ? 'free' : cat] || SCHED_LINES[ch].free);
+
+let scTab = 'today', scEdit = null, S3 = null, scShown = null, scTimer = 0;
+const scBubble = (text, hold) => {
+  const b = $('scBubble'); b.textContent = text; b.classList.add('on');
+  clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('on'), hold ? 9000 : 5200);
+};
+const renderSchedHead = () => {
+  const c = curBlock(), d = new Date();
+  $('scClock').textContent = hm(d);
+  $('scNow').textContent = c.cur ? c.cur.name : SCHED_LABEL[c.cat];
+  $('scNowSub').textContent = c.cur ? `あと${c.cur.m + c.cur.min - c.mins}分${c.next ? `・つぎ ${fmtM(c.next.m)} ${c.next.name}` : ''}` : c.next ? `つぎ ${fmtM(c.next.m)} ${c.next.name}` : '';
+  $('sched').dataset.cat = c.cat;
+};
+const renderSchedList = () => {
+  const c = curBlock(), date = c.date;
+  [...$('scTabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === scTab));
+  const isToday = scTab === 'today';
+  const list = isToday ? c.list : S.sched[scTab].slice().sort((a, b) => a.m - b.m);
+  const kind = dayKind(date);
+  $('scKind').innerHTML = isToday
+    ? `<span>今日は<b>${kind === 'holiday' ? '休日' : '平日'}</b>の過ごし方${S.sched.over[date] ? '（今日だけ変更中）' : ''}</span><button class="mini" data-sa="flip">${kind === 'holiday' ? '平日にする' : '休日にする'}</button>${S.sched.over[date] ? '<button class="mini" data-sa="reset">いつもに戻す</button>' : ''}`
+    : `<span>${scTab === 'weekday' ? '平日の夜（月〜金）' : '休日（土日）'}のいつもの過ごし方</span>`;
+  const done = S.sched.done[date] || [];
+  const row = x => {
+    if (scEdit === x.id) return editRow(x);
+    const now = isToday && c.cur && c.cur.id === x.id, past = isToday && x.m + x.min <= c.mins, ck = isToday && done.includes(x.id);
+    return `<div class="sc-item${now ? ' now' : ''}${past ? ' past' : ''}${ck ? ' ck' : ''}" data-id="${x.id}">
+      <span class="tm en">${fmtM(x.m % 1440)}</span><i class="dot c-${catOf(x.name)}"></i>
+      <button class="body" data-sa="edit"><b>${esc(x.name)}</b>${now ? '<em>いま</em>' : ''}<small class="en">${fmtM(x.m % 1440)}〜${fmtM((x.m + x.min) % 1440)} · ${x.min}分</small></button>
+      ${isToday ? `<button class="ck" data-sa="check" aria-label="済み"></button>` : ''}</div>`;
+  };
+  const editRow = x => `<form class="sc-edit" data-id="${x ? x.id : ''}"><input name="t" type="time" value="${x ? fmtM(x.m % 1440) : '19:00'}" required><input name="n" placeholder="なにをする？" value="${x ? esc(x.name) : ''}" required><input name="d" inputmode="numeric" placeholder="分" value="${x ? x.min : 30}"><div class="sc-eb"><button class="btn">${x ? '保存' : '追加'}</button>${x ? '<button type="button" class="btn ghost" data-sa="del">削除</button>' : ''}<button type="button" class="btn ghost" data-sa="cancel">やめる</button></div></form>`;
+  $('scList').innerHTML = list.map(row).join('') + (scEdit === 'new' ? editRow(null) : '<button class="sc-add" data-sa="new">＋ 予定を足す</button>');
+};
+// 編集は「今日」なら今日だけの予定、タブなら“いつもの”を書き換える
+const scTarget = () => {
+  if (scTab !== 'today') return S.sched[scTab];
+  const { date } = schedNow();
+  if (!S.sched.over[date]) S.sched.over[date] = S.sched[dayKind(date)].map(x => ({ ...x }));
+  return S.sched.over[date];
+};
+$('scTabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; scTab = b.dataset.t; scEdit = null; renderSchedList(); };
+$('scList').addEventListener('click', e => {
+  const b = e.target.closest('[data-sa]'); if (!b) return;
+  const a = b.dataset.sa, id = b.closest('[data-id]')?.dataset.id, { date } = schedNow();
+  if (a === 'edit') { scEdit = id; }
+  else if (a === 'new') scEdit = 'new';
+  else if (a === 'cancel') scEdit = null;
+  else if (a === 'check') { const d = (S.sched.done[date] ||= []); const i = d.indexOf(id); i < 0 ? d.push(id) : d.splice(i, 1); if (i < 0) { petals(); scBubble(pick(['おつかれさま！', 'えらい！ ひとつ終わったね', 'よくできました'])); S3?.react(); } }
+  else if (a === 'del') { const L = scTarget(), x = L.find(v => v.id === id) || L.find(v => v.name === (listFor(date).find(z => z.id === id) || {}).name); if (x) L.splice(L.indexOf(x), 1); scEdit = null; }
+  saveSched(); renderSchedList(); renderSchedHead(); syncScene();
+});
+$('scKind').addEventListener('click', e => {
+  const b = e.target.closest('[data-sa]'); if (!b) return; const { date } = schedNow();
+  if (b.dataset.sa === 'flip') { S.sched.kind[date] = dayKind(date) === 'holiday' ? 'weekday' : 'holiday'; delete S.sched.over[date]; }
+  if (b.dataset.sa === 'reset') delete S.sched.over[date];
+  saveSched(); renderSchedList(); renderSchedHead(); syncScene();
+});
+$('scList').addEventListener('submit', e => {
+  e.preventDefault(); const f = e.target;
+  const [h, mi] = f.t.value.split(':').map(Number); let m = h * 60 + mi; if (h < 4) m += 1440;
+  const name = f.n.value.trim(), min = Math.max(5, Math.min(720, Math.round(+f.d.value || 30))); if (!name) return;
+  let L = scTarget(); const id = f.dataset.id;
+  if (id) { let x = L.find(v => v.id === id); if (!x && scTab === 'today') { const orig = curBlock().list.find(z => z.id === id); x = orig && L.find(v => v.m === orig.m && v.name === orig.name); } if (x) Object.assign(x, { m, name, min }); }
+  else L.push({ id: uid(), m, name, min });
+  scEdit = null; saveSched(); renderSchedList(); renderSchedHead(); syncScene();
+});
+// 3D：いまの予定の場面を出す（変わったときだけ作り直す）
+const syncScene = async (force) => {
+  if (!S3 || !$('sched').classList.contains('on')) return;
+  const c = curBlock(), duty = dutyFor(), outfit = (SCHED_OUTFIT[c.cat] || {})[duty];
+  const key = `${c.cat}|${duty}|${outfit || ''}`;
+  if (!force && key === scShown) return;
+  scShown = key; $('scLoad').classList.add('on');
+  const ok = await S3.show(c.cat === 'none' || c.cat === 'prep' ? 'free' : c.cat, duty, outfit);
+  $('scLoad').classList.remove('on');
+  if (ok) scBubble(schedLine(duty, c.cat));
+  else $('scLoad').textContent = '3Dを読み込めませんでした';
+};
+const openSched = async () => {
+  show('sched'); scTab = 'today'; scEdit = null;
+  renderSchedHead(); renderSchedList();
+  const duty = dutyFor(), bg = BGM[duty]; if (bg) Snd.playBgm(bg[0], 1.2);
+  clearInterval(scTimer); scTimer = setInterval(() => { if (!$('sched').classList.contains('on')) return clearInterval(scTimer); renderSchedHead(); const before = scShown; syncScene(); if (scShown !== before) renderSchedList(); }, 20000);
+  if (!S3) {
+    $('scLoad').classList.add('on'); $('scLoad').textContent = 'LOADING';
+    try { S3 = await import('./sched3d.js?v=0.6.0'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); }
+    catch (err) { console.error(err); $('scLoad').textContent = '3Dを読み込めませんでした'; return; }
+  }
+  S3.start(); scShown = null; syncScene(true);
+  setTimeout(() => $('scList').querySelector('.now')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+};
+
+// ===== シャーレラジオ =====
+S.radio = store.get('radio', []);            // [{date, host, guest, title, topics, lines}]
+S.radioLetter = store.get('radioLetter', '');
+let rdEp = null, rdIdx = 0, rdTimer = 0, rdPlaying = false;
+const saveRadio = () => { store.set('radio', S.radio.slice(0, 14)); store.set('radioLetter', S.radioLetter); };
+const fallbackEpisode = (host, guest) => {
+  const H = CHARS[host].name, w = S.weather && S.weather.date === today() ? `今日の大阪は${WX(S.weather.code)[1]}、最高${Math.round(S.weather.max)}度、最低${Math.round(S.weather.min)}度だって。` : '今日の天気はまだ分からないみたい。';
+  return { title: 'のんびり回', topics: [], lines: [
+    { who: 'host', text: `シャーレラジオ、はじまりました。パーソナリティの${H}です。` },
+    { who: 'host', text: w },
+    { who: 'host', text: '今日はトレンドを読み込めなかったので、のんびりおしゃべりの回です。' },
+    ...(guest ? [{ who: 'guest', text: `ゲストの${CHARS[guest].name}です。よろしくお願いします。` }] : []),
+    { who: 'host', text: schedLine(host, 'free') },
+    { who: 'host', text: 'それでは、また次の放送で。おやすみなさい、先生。' },
+  ] };
+};
+const makeEpisode = async () => {
+  const today_ = today(), host = dutyFor();
+  const guest = Math.random() < 0.5 ? pick(CHAR_ORDER.filter(c => c !== host)) : null;
+  let ep;
+  if (gasOn()) {
+    try {
+      const r = await callGas({ mode: 'radio', context: contextText(), letter: S.radioLetter,
+        host: { name: CHARS[host].name, persona: CHARS[host].persona }, guest: guest ? { name: CHARS[guest].name, persona: CHARS[guest].persona } : null });
+      if (r.lines && r.lines.length) ep = { title: r.title, topics: r.topics || [], lines: r.lines };
+    } catch (e) {}
+  }
+  if (!ep) ep = fallbackEpisode(host, guest);
+  ep = { id: uid(), date: today_, host, guest, letter: S.radioLetter || '', ...ep };
+  if (S.radioLetter && gasOn()) S.radioLetter = '';
+  S.radio = [ep, ...S.radio.filter(x => x.date !== today_ || x.id === ep.id)];
+  saveRadio(); return ep;
+};
+const rdShow = ep => {
+  rdEp = ep; rdIdx = 0; rdStop();
+  $('rdHost').src = avatarSrc(ep.host); $('rdGuest').style.display = ep.guest ? '' : 'none'; if (ep.guest) $('rdGuest').src = avatarSrc(ep.guest);
+  $('rdTitle').textContent = ep.title; $('rdSub').textContent = `${fmtDate(ep.date)}　パーソナリティ ${CHARS[ep.host].name}${ep.guest ? `／ゲスト ${CHARS[ep.guest].name}` : ''}${ep.topics && ep.topics.length ? `\n話題：${ep.topics.join('・')}` : ''}`;
+  $('rdLine').innerHTML = '<span class="hint">▶ を押すと放送が始まります</span>'; $('rdProg').style.width = '0%';
+  renderRadioList();
+};
+const rdStop = () => { rdPlaying = false; clearTimeout(rdTimer); $('rdPlay') && ($('rdPlay').textContent = '▶ 聞く'); $('rdOn').classList.remove('on'); };
+const jingle = (end) => { const c = Snd.ctx; if (!c) return; (end ? [784, 659, 523, 1046] : [523, 659, 784, 1046, 1318]).forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.12; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(g); g.connect(Snd.out); o.start(t); o.stop(t + 0.4); }); };
+const rdStep = () => {
+  if (!rdPlaying || !rdEp) return;
+  const L = rdEp.lines;
+  if (rdIdx >= L.length) { rdStop(); jingle(true); $('rdLine').innerHTML = '<span class="hint">放送はここまで。また明日。</span>'; $('rdProg').style.width = '100%'; const bg = BGM[dutyFor()]; Snd.playBgm(bg ? bg[0] : BGM.home, 1.5); return; }
+  const ln = L[rdIdx], who = ln.who === 'guest' && rdEp.guest ? rdEp.guest : rdEp.host;
+  $('rdLine').innerHTML = `<img src="${avatarSrc(who)}" alt=""><div><b>${CHARS[who].name}</b><p>${esc(ln.text)}</p></div>`;
+  $('rdProg').style.width = `${(rdIdx + 1) / L.length * 100}%`;
+  // 最初と最後のあいさつだけ、本人のボイス
+  if ((rdIdx === 0 || rdIdx === L.length - 1) && Snd.cfg.voice) { const g = (VOICE_GREET[who] || [])[0], v = g && (VOICES[who] || [])[g - 1]; if (v) Snd.playVoice(v, () => {}, () => {}); }
+  rdIdx++;
+  rdTimer = setTimeout(rdStep, Math.max(2600, [...ln.text].length * 150));
+};
+const rdPlay = () => {
+  if (!rdEp) return; Snd.unlock();
+  if (rdPlaying) { rdStop(); return; }
+  rdPlaying = true; $('rdPlay').textContent = '❚❚ 止める'; $('rdOn').classList.add('on');
+  const bg = BGM[rdEp.host]; Snd.playBgm(bg ? bg[bg.length - 1] : BGM.home, 1);
+  if (rdIdx === 0) { jingle(); rdTimer = setTimeout(rdStep, 1100); } else rdStep();
+};
+const renderRadioList = () => {
+  $('rdList').innerHTML = S.radio.map(ep => `<button class="rd-item${rdEp && rdEp.id === ep.id ? ' on' : ''}" data-ep="${ep.id}"><img src="${avatarSrc(ep.host)}" alt=""><span><b>${esc(ep.title)}</b><small>${fmtDate(ep.date)}　${CHARS[ep.host].name}${ep.guest ? '・' + CHARS[ep.guest].name : ''}</small></span></button>`).join('') || '<div class="empty">まだ放送はないよ</div>';
+  $('rdPending').textContent = S.radioLetter ? `次の回で読まれるおたより：「${S.radioLetter}」` : '';
+};
+const openRadio = async () => {
+  show('radio'); renderRadioList();
+  let ep = S.radio.find(x => x.date === today());
+  if (!ep) { $('rdTitle').textContent = '収録中…'; $('rdSub').textContent = '今日の放送を準備しています'; $('rdLine').innerHTML = ''; ep = await makeEpisode(); }
+  rdShow(ep);
+};
+$('radioBack').onclick = () => { rdStop(); show('home'); };
+$('rdPlay').onclick = rdPlay;
+$('rdRe').onclick = () => { rdStop(); rdIdx = 0; rdPlay(); };
+$('rdList').addEventListener('click', e => { const b = e.target.closest('[data-ep]'); if (!b) return; const ep = S.radio.find(x => x.id === b.dataset.ep); if (ep) rdShow(ep); });
+$('rdLetter').addEventListener('submit', e => { e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; S.radioLetter = t; e.target.t.value = ''; saveRadio(); renderRadioList(); toast('おたよりを送りました。次の回で読まれます'); });
+
+
+// ===== キッチン =====
+// レシピは必ずレシピサイトから検索して取ってくる（GAS経由のClaudeのウェブ検索）。アプリが自分でレシピを作ることはしない
+const STAPLES_DEFAULT = ['米', '卵', '醤油', '砂糖', '塩', 'こしょう', 'みりん', '料理酒', 'サラダ油', 'ごま油', 'マヨネーズ', 'ケチャップ', '味噌', 'めんつゆ', '鶏がらスープの素', 'にんにくチューブ', 'しょうがチューブ', 'バター'];
+S.kit = store.get('kit', null) || { likes: '', dislikes: '', staples: STAPLES_DEFAULT.map(n => ({ id: uid(), name: n, lv: 2 })), left: [], days: {}, cooked: [] };
+const saveKit = () => store.set('kit', S.kit);
+const kDay = () => (S.kit.days[today()] ||= { meals: 1, hint: '', cands: [], chosen: [], bought: [], spent: 0, made: [] });
+let ktBusy = false, ktErr = '';
+const LV = ['ない', '少ない', 'ある'];
+const inStock = name => S.kit.staples.some(x => x.lv === 2 && (name.includes(x.name) || x.name.includes(name.replace(/\s|（.*?）|\(.*?\)/g, ''))));
+const shopList = () => {
+  const d = kDay(), map = new Map();
+  d.chosen.forEach(r => (r.ingredients || []).forEach(i => {
+    const n = String(i.name || '').trim(); if (!n || inStock(n)) return;
+    if (S.kit.left.some(l => n.includes(l.name) || l.name.includes(n))) return;
+    const k = n.replace(/\s/g, ''); const cur = map.get(k);
+    map.set(k, { name: n, qty: cur ? `${cur.qty}＋${i.qty || ''}` : (i.qty || ''), from: r.name });
+  }));
+  S.kit.staples.filter(x => x.lv < 2).forEach(x => { if (!map.has(x.name)) map.set(x.name, { name: x.name, qty: x.lv === 0 ? 'なくなった' : '少なくなってる', from: '常備品' }); });
+  return [...map.values()];
+};
+const renderKitchen = () => {
+  const d = kDay();
+  // 今日のごはん
+  const cands = d.cands.map((r, i) => {
+    const on = d.chosen.some(c => c.url === r.url);
+    return `<div class="kt-rc${on ? ' on' : ''}"><div class="kt-rh"><b>${esc(r.name)}</b><small>${esc(r.site || '')}${r.time ? '・' + esc(r.time) : ''}</small></div>
+      ${r.why ? `<p class="kt-why">${esc(r.why)}</p>` : ''}
+      <p class="kt-ing">${(r.ingredients || []).map(x => `${esc(x.name)}${x.qty ? ' ' + esc(x.qty) : ''}`).join('、')}</p>
+      <div class="kt-rb"><a class="btn ghost" href="${esc(r.url)}" target="_blank" rel="noopener">レシピを見る ↗</a><button class="btn${on ? '' : ' ghost'}" data-k="pick" data-i="${i}">${on ? '作る！' : 'これにする'}</button></div></div>`;
+  }).join('');
+  const made = d.chosen.map((r, i) => `<div class="kt-made${d.made.includes(r.url) ? ' done' : ''}"><span>${esc(r.name)}</span>${d.made.includes(r.url) ? '<em>作った</em>' : `<button class="btn" data-k="made" data-i="${i}">作った</button>`}</div>`).join('');
+  $('ktToday').innerHTML = `<div class="card-h"><div><span class="lbl">TODAY</span><b>今日のごはん</b></div></div>
+    <div class="seg2"><button class="${d.meals === 1 ? 'on' : ''}" data-k="meals" data-v="1">1食分</button><button class="${d.meals === 2 ? 'on' : ''}" data-k="meals" data-v="2">2食分</button></div>
+    <form class="addrow" id="ktAsk"><input name="h" placeholder="今日の気分（例：あっさり、がっつり肉）" value="${esc(d.hint)}"><button class="btn"${ktBusy ? ' disabled' : ''}>${ktBusy ? 'さがし中…' : d.cands.length ? 'ほかの案' : '提案して'}</button></form>
+    ${!gasOn() ? '<p class="kt-note">レシピはClaudeがレシピサイトから探してきます。メニューの設定でClaude連携をオンにしてください。</p>' : ''}
+    ${ktErr ? `<p class="kt-note neg">${esc(ktErr)}</p>` : ''}
+    ${cands || (ktBusy ? '<p class="kt-note">クックパッドやクラシルなどから探しています…</p>' : '')}
+    ${made ? `<div class="grp">COOK</div>${made}` : ''}`;
+  // 今日の買い物
+  const list = shopList(), bought = d.bought;
+  $('ktShop').innerHTML = `<div class="card-h"><div><span class="lbl">SHOPPING</span><b>今日の買い物</b></div></div>
+    ${list.length ? list.map(x => `<label class="kt-shop${bought.includes(x.name) ? ' ck' : ''}"><input type="checkbox" data-k="buy" data-n="${esc(x.name)}"${bought.includes(x.name) ? ' checked' : ''}><span><b>${esc(x.name)}</b><small>${esc(x.qty)}${x.from ? '　' + esc(x.from) : ''}</small></span></label>`).join('') : '<div class="empty">買うものはないよ。料理を決めると、足りない材料が出るよ</div>'}
+    <form class="addrow" id="ktSpent" style="margin-top:8px"><input name="v" inputmode="numeric" placeholder="スーパーの合計（円）"><button class="btn">記録</button></form>
+    ${d.spent ? `<p class="kt-note">今日の買い物 ${yen(d.spent)} を記録したよ</p>` : ''}`;
+  // 家にあるもの
+  $('ktHome').innerHTML = `<div class="card-h"><div><span class="lbl">AT HOME</span><b>家にあるもの</b></div></div>
+    <p class="kt-note">タップで「ある → 少ない → ない」と切り替わります。少ない・ないものは買い物リストに入ります。</p>
+    <div class="kt-chips">${S.kit.staples.map(x => `<button class="kt-chip lv${x.lv}" data-k="lv" data-id="${x.id}">${esc(x.name)}<small>${LV[x.lv]}</small></button>`).join('')}</div>
+    <form class="addrow" id="ktAddSt"><input name="n" placeholder="調味料・常備品を足す"><button class="btn">追加</button></form>
+    <div class="grp">LEFTOVERS</div>
+    <div class="kt-chips">${S.kit.left.map(x => `<button class="kt-chip left" data-k="delLeft" data-id="${x.id}">${esc(x.name)}<small>×</small></button>`).join('') || '<span class="kt-note">余っている食材はなし</span>'}</div>
+    <form class="addrow" id="ktAddLeft"><input name="n" placeholder="余った食材（例：キャベツ半分）"><button class="btn">追加</button></form>`;
+  // 好き嫌い
+  $('ktPref').innerHTML = `<div class="card-h"><div><span class="lbl">TASTE</span><b>好きなもの・苦手なもの</b></div></div>
+    <form id="ktPrefF"><label class="field"><span>好きなもの</span><input name="l" value="${esc(S.kit.likes)}" placeholder="例：鶏肉、チーズ、辛いもの"></label>
+    <label class="field"><span>苦手なもの（使わない）</span><input name="d" value="${esc(S.kit.dislikes)}" placeholder="例：パクチー、セロリ"></label>
+    <button class="btn" style="width:100%">保存</button></form>`;
+};
+const askRecipe = async () => {
+  const d = kDay(); if (ktBusy) return;
+  if (!gasOn()) { ktErr = 'Claude連携がオフなので、レシピを探せません'; renderKitchen(); return; }
+  ktBusy = true; ktErr = ''; renderKitchen();
+  try {
+    const recent = S.kit.cooked.slice(-10).map(x => x.name).join('、');
+    const r = await callGas({ mode: 'recipe', meals: d.meals, hint: d.hint, likes: S.kit.likes, dislikes: S.kit.dislikes,
+      staples: S.kit.staples.filter(x => x.lv > 0).map(x => x.name).join('、'), leftovers: S.kit.left.map(x => x.name).join('、'), avoid: recent });
+    const rs = (r.recipes || []).filter(x => x.url);
+    if (!rs.length) ktErr = 'レシピサイトで見つかりませんでした。気分を変えてもう一度試してください';
+    else d.cands = rs;
+  } catch (e) { ktErr = 'レシピを探せませんでした：' + (e.message || e); }
+  ktBusy = false; saveKit(); renderKitchen();
+};
+$('kitchen').addEventListener('click', e => {
+  const b = e.target.closest('[data-k]'); if (!b || b.tagName === 'INPUT') return;
+  const d = kDay(), k = b.dataset.k;
+  if (k === 'meals') { d.meals = +b.dataset.v; d.chosen = d.chosen.slice(0, d.meals); }
+  if (k === 'pick') {
+    const r = d.cands[+b.dataset.i], i = d.chosen.findIndex(c => c.url === r.url);
+    if (i >= 0) d.chosen.splice(i, 1); else { d.chosen.push(r); if (d.chosen.length > d.meals) d.chosen.shift(); toast(`${r.name}に決めました`); }
+  }
+  if (k === 'made') {
+    const r = d.chosen[+b.dataset.i]; if (!r || d.made.includes(r.url)) return;
+    d.made.push(r.url); S.kit.cooked.push({ date: today(), name: r.name, url: r.url }); S.kit.cooked = S.kit.cooked.slice(-60);
+    // 使い切れなかった材料は、ここで聞かずに「余りもの」に自分で足してもらう
+    postDiary(`今日は「${r.name}」を作った！`, 4, b);
+    petals(); toast('CuLinkに投稿しました。みんなから反応が来るよ');
+  }
+  if (k === 'lv') { const x = S.kit.staples.find(v => v.id === b.dataset.id); if (x) x.lv = (x.lv + 2) % 3; }
+  if (k === 'delLeft') S.kit.left = S.kit.left.filter(v => v.id !== b.dataset.id);
+  saveKit(); renderKitchen();
+});
+$('kitchen').addEventListener('change', e => {
+  const c = e.target.closest('[data-k="buy"]'); if (!c) return;
+  const d = kDay(), n = c.dataset.n, i = d.bought.indexOf(n);
+  if (c.checked && i < 0) { d.bought.push(n); const st = S.kit.staples.find(x => x.name === n); if (st) st.lv = 2; }
+  if (!c.checked && i >= 0) d.bought.splice(i, 1);
+  saveKit(); renderKitchen();
+});
+$('kitchen').addEventListener('submit', e => {
+  e.preventDefault(); const f = e.target, d = kDay();
+  if (f.id === 'ktAsk') { d.hint = f.h.value.trim(); saveKit(); askRecipe(); return; }
+  if (f.id === 'ktAddSt') { const n = f.n.value.trim(); if (n) S.kit.staples.push({ id: uid(), name: n, lv: 2 }); }
+  if (f.id === 'ktAddLeft') { const n = f.n.value.trim(); if (n) S.kit.left.push({ id: uid(), name: n }); }
+  if (f.id === 'ktPrefF') { S.kit.likes = f.l.value.trim(); S.kit.dislikes = f.d.value.trim(); toast('好き嫌いを保存しました'); }
+  if (f.id === 'ktSpent') { const v = Math.round(+String(f.v.value).replace(/[^\d]/g, '')); if (!v) return; d.spent += v; applyAction({ type: 'money_add', text: 'スーパー', amount: v, cat: '食費' }); }
+  saveKit(); renderKitchen();
+});
+const openKitchen = () => { show('kitchen'); renderKitchen(); };
+$('kitBack').onclick = () => show('home');
+// お昼（11:30〜14:00）に1回、当番の子が今日の買い物を教えてくれる
+const lunchCheck = () => {
+  const n = new Date(), m = n.getHours() * 60 + n.getMinutes();
+  if (m < 690 || m > 840 || S.meta.lunchTold === today()) return;
+  S.meta.lunchTold = today(); save('meta');
+  const duty = dutyFor(), nm = CHARS[duty].name, d = kDay(), list = shopList();
+  if (!d.chosen.length) toast(`${nm}「先生、今日のごはんは何にしますか？ キッチンで決めましょう」`, false);
+  else if (list.length) toast(`${nm}「今日の買い物は、${list.slice(0, 5).map(x => x.name).join('、')}${list.length > 5 ? ' ほか' : ''}です」`, false);
+  else toast(`${nm}「今日は買い足すものはなさそうです」`, false);
+};
+
+$('schedBack').onclick = () => show('home');
+$('status').addEventListener('click', e => { if (e.target.closest('[data-sched]')) openSched(); });
+// 寝る時間を過ぎても開いていたら、当番の子に言われる（1晩に1回）
+const bedtimeCheck = () => {
+  const c = curBlock(); if (c.cat !== 'sleep' || S.meta.bedNag === c.date) return;
+  S.meta.bedNag = c.date; save('meta');
+  toast(`${CHARS[dutyFor()].name}「${schedLine(dutyFor(), 'sleep')}」`, false);
+};
 $('diaryBtn').onclick = openDiary;
 $('diaryBack').onclick = () => show('home');
 $('moods').innerHTML = MOODS.map(m => `<button type="button" class="mood${m.k === 3 ? ' on' : ''}" data-k="${m.k}">${m.em} ${m.label}</button>`).join('');
@@ -754,9 +1125,36 @@ const postCard = p => {
   const av = c ? `<img class="av" src="${avatarSrc(p.char)}" alt="">` : g ? `<span class="av gst" style="background:${g.col}">${g.name[0]}</span>` : '<span class="av npc"><i></i></span>';
   return `<article class="flc" data-pid="${p.id}">${av}<div class="main">
     <div class="hd"><b>${esc(c ? c.name : p.name)}</b><span class="ago">${ago(p.due)}</span></div><div class="hn">@${esc(c ? HANDLES[p.char] : p.handle)}</div>
-    ${p.to ? `<div class="re">${esc(p.to)}さんへの返信</div>` : ''}<div class="tx">${esc(p.text)}</div>${p.img ? `<div class="pic" style="background-image:url('${p.img}')"></div>` : ''}
+    ${p.to ? `<div class="re">${esc(p.to)}さんへの返信</div>` : ''}<div class="tx">${esc(p.text)}</div>${p.img ? `<div class="pic" style="background-image:url('${p.img}')"></div>` : ''}${p.selfie ? `<div class="pic sf${SELFIE.mem[p.id] ? '' : ' wait'}" data-sf="${p.id}" style="${SELFIE.mem[p.id] ? `background-image:url('${SELFIE.mem[p.id]}')` : ''}"><span class="sftag">${SELFIE_TAG[p.selfie] || ''}</span></div>` : ''}
     <div class="ft"><button>${ICO_RT}<span>${p.rt}</span></button><button class="lk${p.liked ? ' on' : ''}" data-act="like">${ICO_LK}<span>${p.likes + (p.liked ? 1 : 0)}</span></button></div>
   </div></article>`;
+};
+// ===== 自撮り（3Dで撮った写真を投稿に付ける） =====
+const SELFIE_TAG = { meal: '#ごはん', bath: '#お風呂', sleep: '#おやすみ', game: '#ゲーム中', study: '#集中', clean: '#おそうじ', out: '#おでかけ', free: '#ひとやすみ' };
+const selfieCat = ts => { const c = curBlock(new Date(ts)).cat; return c === 'none' || c === 'prep' ? 'free' : c; };
+const SELFIE = { mem: {}, busy: false, db: null };
+const idb = () => SELFIE.db ||= new Promise((res, rej) => { try { const r = indexedDB.open('cuse-selfie', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
+const idbGet = async k => { try { const db = await idb(); return await new Promise(r => { const q = db.transaction('s').objectStore('s').get(k); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); } catch (e) { return null; } };
+const idbSet = async (k, v) => { try { const db = await idb(); db.transaction('s', 'readwrite').objectStore('s').put(v, k); } catch (e) {} };
+const fillSelfies = async () => {
+  if (SELFIE.busy) return; SELFIE.busy = true;
+  try {
+    const els = [...document.querySelectorAll('#feed [data-sf].wait')];
+    for (const el of els.slice(0, 6)) {
+      const id = el.dataset.sf, p = S.feed.find(x => x.id === id); if (!p) continue;
+      let url = await idbGet(id);
+      if (!url) {
+        if ($('sched').classList.contains('on')) break;
+        if (!S3) { try { S3 = await import('./sched3d.js?v=0.6.0'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); } catch (e) { break; } }
+        url = await S3.snapshot(p.selfie, p.char, (SCHED_OUTFIT[p.selfie] || {})[p.char], (parseInt(id.slice(-4), 36) % 1000) / 1000);
+        if (!url) break;
+        scShown = null; idbSet(id, url);
+      }
+      SELFIE.mem[id] = url;
+      const cur = document.querySelector(`#feed [data-sf="${id}"]`);
+      if (cur) { cur.style.backgroundImage = `url('${url}')`; cur.classList.remove('wait'); }
+    }
+  } finally { SELFIE.busy = false; }
 };
 const renderDiary = () => {
   renderCal();
@@ -767,6 +1165,7 @@ const renderDiary = () => {
   items.sort((a, b) => b.t - a.t);
   $('feed').innerHTML = items.slice(0, 80).map(x => x.h).join('') || '<div class="empty" style="padding:20px 6px">まだ投稿はないよ。今日のことを書いてみよう</div>';
   S.diary.forEach(d => d.replies.forEach(r => { if (r.fresh && r.due <= now) r.fresh = false; }));
+  fillSelfies();
 };
 $('flTabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; flTab = b.dataset.t; diarySel = null; [...$('flTabs').children].forEach(x => x.classList.toggle('on', x === b)); renderDiary(); });
 $('feed').addEventListener('click', e => {
@@ -841,7 +1240,8 @@ const genBatch = async (label, base) => {
     const c = p.char && CHARS[p.char], g = !c && p.guest && GUESTS[p.guest];
     S.feed.push({ id: uid(), char: c ? p.char : null, guest: g ? p.guest : null, to: p.to || null,
       name: c ? '' : g ? g.name : (p.name || '名無しの生徒'), handle: c ? '' : g ? g.handle : (p.handle || 'kivotos_' + Math.floor(Math.random() * 9000 + 1000)), text: p.text,
-      img: c && !p.to && Math.random() < 0.3 ? pick(c.lobbies).poster : null, due,
+      img: null, due,
+      selfie: c && !p.to && Math.random() < 0.38 ? selfieCat(due) : null,
       rt: Math.floor(Math.random() * (c ? 400 : g ? 200 : 40)), likes: Math.floor(Math.random() * (c ? 900 : g ? 500 : 90)), liked: false });
   });
   S.feed = S.feed.filter(p => nowTs - p.due < 14 * 864e5).slice(-300); store.set('feed', S.feed);
@@ -851,10 +1251,15 @@ const cannedReply = (id, md) => {
   const c = CHARS[id].lines;
   return md >= 4 ? pick(c.done) : md <= 2 ? pick([...c.reply, ...c.tap].filter(x => !/[？?]$/.test(x)).slice(0, 3)) + ' ' + (id === 'hina' ? '……無理はしないで' : id === 'yuuka' ? 'ちゃんと休むのよ' : id === 'hoshino' ? 'おじさんと一緒に休も〜' : id === 'mari' ? '先生のために祈っていますね' : id === 'miyako' ? '休息を優先してください' : '先生、よしよし☆') : pick(c.reply);
 };
-$('dpost').addEventListener('submit', async e => {
+$('dpost').addEventListener('submit', e => {
   e.preventDefault();
   const text = e.target.t.value.trim(); if (!text) return;
   e.target.t.value = '';
+  postDiary(text, mood, e.submitter);
+});
+// 日記を投稿して、2〜3人から返事をもらう（キッチンの「作った」からも使う）
+const postDiary = async (text, md, btn) => {
+  const mood = md || 3;
   const duty = dutyFor(), others = CHAR_ORDER.filter(x => x !== duty).sort(() => Math.random() - 0.5);
   const responders = [duty, ...others.slice(0, Math.random() < 0.5 ? 1 : 2)];
   const likers = [...new Set([...responders, ...others.slice(2, 2 + Math.floor(Math.random() * 3))])];
@@ -865,7 +1270,7 @@ $('dpost').addEventListener('submit', async e => {
   S.diary.push(entry); save('diary');
   $('dhint').textContent = 'みんなに届けたよ';
   setTimeout(() => $('dhint').textContent = '2〜3人から返事が届くよ', 2500);
-  const b = e.submitter?.getBoundingClientRect?.(); if (b) petals(b.left + b.width / 2, b.top, 12);
+  const b = btn?.getBoundingClientRect?.(); if (b) petals(b.left + b.width / 2, b.top, 12);
   let texts = null;
   if (gasOn()) {
     try {
@@ -878,8 +1283,8 @@ $('dpost').addEventListener('submit', async e => {
     const tx = texts?.find(x => x.char === id)?.text || cannedReply(id, mood);
     return { char: id, text: tx, due: t0, fresh: true };
   });
-  save('diary'); renderDiary();
-});
+  save('diary'); if ($('diary').classList.contains('on')) renderDiary();
+};
 
 // 返事が届いたかの確認
 const seenKey = () => S.meta.diarySeen || 0;
@@ -905,6 +1310,11 @@ $('drawer').addEventListener('click', async e => {
   const rb = e.target.closest('[data-room]'); if (rb) { drawer(false); openRoom(rb.dataset.room); return; }
   const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
   if (act === 'diary') { drawer(false); openDiary(); }
+  if (act === 'sched') { drawer(false); openSched(); }
+  if (act === 'rhythm') { drawer(false); location.href = 'rhythm.html'; }
+  if (act === 'slot') { drawer(false); location.href = 'slot.html'; }
+  if (act === 'radio') { drawer(false); openRadio(); }
+  if (act === 'kitchen') { drawer(false); openKitchen(); }
   if (act === 'saveGas') { S.settings.gasUrl = $('gasUrl').value.trim(); S.settings.token = $('gasToken').value.trim(); save('settings'); $('gasState').textContent = gasOn() ? '保存しました（Claude連携：オン）' : '保存しました（簡易モード）'; }
   if (act === 'testGas') {
     S.settings.gasUrl = $('gasUrl').value.trim(); S.settings.token = $('gasToken').value.trim(); save('settings');
@@ -944,12 +1354,12 @@ ensureThread(homeChar);
 setAvatar(); renderStatus(); renderChat(); checkReplies();
 // 天気を少しだけ待ってから朝のひとこと（つながらなくても2.5秒で進む）
 Promise.race([loadWeather(), new Promise(r => setTimeout(r, 2500))]).then(() => {
-  const before = S.meta.morning; morningCheck(); genFeed();
+  const before = S.meta.morning; morningCheck(); genFeed(); bedtimeCheck(); setTimeout(lunchCheck, 3000);
   if (S.meta.morning !== before) { setAvatar(); renderChat(); }
   renderStatus();
 });
 setInterval(renderStatus, 60000);
 setInterval(() => { if (!document.hidden) genFeed(); }, 10 * 60e3);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { morningCheck(); genFeed(); loadWeather(); checkReplies(); if ($('home').classList.contains('on')) { setAvatar(); renderStatus(); renderChat(); } } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { lunchCheck(); bedtimeCheck(); morningCheck(); genFeed(); loadWeather(); checkReplies(); if ($('home').classList.contains('on')) { setAvatar(); renderStatus(); renderChat(); } } });
 addEventListener('resize', renderPeek);
 })();
