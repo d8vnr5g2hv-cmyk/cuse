@@ -44,6 +44,7 @@ const save = k => store.set(k, S[k]);
 const roomState = id => {
   const st = (S.rooms[id] ||= { outfit: 0, pins: CHARS[id].pins.slice() });
   if (!st.m4) { st.m4 = 1; CHARS[id].pins.forEach(k => { if (!st.pins.includes(k)) st.pins.push(k); }); } // v0.4：給料の使い道などの新しい機能を追加
+  if (!st.m7) { st.m7 = 1; if (!st.pins.includes('weather')) st.pins.unshift('weather'); }                   // v0.7：天気カード
   return st;
 };
 
@@ -94,16 +95,79 @@ const wxText = () => {
   const w = S.weather; if (!w || w.date !== today()) return '';
   return `${WX(w.code)[1]} ${Math.round(w.max)}°/${Math.round(w.min)}°`;
 };
-const loadWeather = async () => {
+const loadWeather = async (force) => {
   const w = S.weather;
-  if (w && w.date === today() && Date.now() - w.at < 3600e3) return;
+  if (!force && w && w.date === today() && w.hourly && Date.now() - w.at < 1800e3) return;
   try {
-    const u = `https://api.open-meteo.com/v1/forecast?latitude=${WEATHER_POS.lat}&longitude=${WEATHER_POS.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FTokyo&forecast_days=1`;
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${WEATHER_POS.lat}&longitude=${WEATHER_POS.lon}`
+      + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code'
+      + '&hourly=temperature_2m,precipitation_probability,weather_code'
+      + '&daily=weather_code,temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_probability_max'
+      + '&timezone=Asia%2FTokyo&forecast_days=3';
     const r = await fetch(u); const j = await r.json();
-    S.weather = { date: today(), at: Date.now(), code: j.daily.weather_code[0], max: j.daily.temperature_2m_max[0], min: j.daily.temperature_2m_min[0] };
-    save('weather'); renderStatus();
+    const D = j.daily, H = j.hourly;
+    S.weather = { date: today(), at: Date.now(), code: D.weather_code[0], max: D.temperature_2m_max[0], min: D.temperature_2m_min[0],
+      cur: j.current, hourly: H.time.map((t, i) => ({ t, temp: H.temperature_2m[i], pp: H.precipitation_probability[i], code: H.weather_code[i] })),
+      days: D.time.map((t, i) => ({ t, code: D.weather_code[i], max: D.temperature_2m_max[i], min: D.temperature_2m_min[i], uv: D.uv_index_max[i], pp: D.precipitation_probability_max[i] })) };
+    save('weather'); renderStatus(); if ($('wxSheet').classList.contains('on')) renderWx(); if (sheet.dataset.snap !== 'peek') renderBody();
   } catch (e) {}
 };
+// 天気のアイコン（線画のSVG。絵文字だと端末ごとに見た目がばらつくので）
+const WXI = c => c === 0 ? 'sun' : c <= 2 ? 'psun' : c === 3 ? 'cloud' : c <= 48 ? 'fog' : c <= 67 || (c >= 80 && c <= 82) ? 'rain' : c <= 77 || c <= 86 ? 'snow' : 'thunder';
+const wxIcon = (c, cls = '') => {
+  const k = WXI(c), cloud = '<path d="M7.5 18.5h9.2a3.8 3.8 0 0 0 .6-7.55A5.5 5.5 0 0 0 6.7 12.3 3.1 3.1 0 0 0 7.5 18.5z"/>';
+  const g = {
+    sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5 7 7M17 17l1.5 1.5M5.5 18.5 7 17M17 7l1.5-1.5"/>',
+    psun: '<circle cx="9" cy="8.5" r="3.2"/><path d="M9 2.6v1.3M3.1 8.5h1.3M4.8 4.3l.9.9M13.2 4.3l-.9.9"/><path d="M9.5 19.5h8a3.3 3.3 0 0 0 .4-6.57 4.8 4.8 0 0 0-9.1 1.17 2.7 2.7 0 0 0 .7 5.4z" class="f"/>',
+    cloud, fog: '<path d="M4 9.5h16M6 13h12M4 16.5h16M8 20h8"/>',
+    rain: '<path d="M7.5 15h9.2a3.8 3.8 0 0 0 .6-7.55A5.5 5.5 0 0 0 6.7 8.8 3.1 3.1 0 0 0 7.5 15z"/><path d="M8.5 18l-1 2.4M12.5 18l-1 2.4M16.5 18l-1 2.4"/>',
+    snow: '<path d="M7.5 15h9.2a3.8 3.8 0 0 0 .6-7.55A5.5 5.5 0 0 0 6.7 8.8 3.1 3.1 0 0 0 7.5 15z"/><path d="M8.5 19h.01M12 20.5h.01M15.5 19h.01" stroke-width="2.6"/>',
+    thunder: '<path d="M7.5 15h9.2a3.8 3.8 0 0 0 .6-7.55A5.5 5.5 0 0 0 6.7 8.8 3.1 3.1 0 0 0 7.5 15z"/><path d="M12.5 15.5l-2 3.2h3l-2 3"/>',
+  }[k];
+  return `<svg class="wxi wx-${k} ${cls}" viewBox="0 0 24 24">${g}</svg>`;
+};
+let wxDay = 0;
+const wxCard = (inSheet) => {
+  const w = S.weather;
+  if (!w || !w.hourly) return `<div class="wxc"><div class="empty">天気を読み込んでいます…</div></div>`;
+  const d = w.days[wxDay] || w.days[0], dt = d.t, now = new Date(), hr = now.getHours();
+  // 時間ごと：今日は今の時刻から24時間、明日は0時から24時間（3時間おき）
+  const start = wxDay === 0 ? w.hourly.findIndex(h => h.t.startsWith(dt) && +h.t.slice(11, 13) >= hr) : w.hourly.findIndex(h => h.t.startsWith(dt));
+  const pts = []; for (let i = Math.max(0, start); i < w.hourly.length && pts.length < 9; i += 3) pts.push(w.hourly[i]);
+  const temps = pts.map(p => p.temp), tmax = Math.max(...temps), tmin = Math.min(...temps), span = Math.max(1, tmax - tmin);
+  const cw = 44, W = pts.length * cw, top = 30, hgt = 54;
+  const xy = pts.map((p, i) => [i * cw + cw / 2, top + (1 - (p.temp - tmin) / span) * hgt]);
+  const path = xy.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ');
+  const area = path + ` L${xy[xy.length - 1][0]} ${top + hgt + 14} L${xy[0][0]} ${top + hgt + 14} Z`;
+  const iMax = temps.indexOf(tmax), iMin = temps.indexOf(tmin);
+  const chart = `<div class="wx-scroll"><svg class="wx-chart" viewBox="0 0 ${W} ${top + hgt + 16}" width="${W}" height="${top + hgt + 16}">
+    <defs><linearGradient id="wxg${inSheet ? 's' : 'w'}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb4ff" stop-opacity=".28"/><stop offset="1" stop-color="#8fb4ff" stop-opacity="0"/></linearGradient></defs>
+    <path d="${area}" fill="url(#wxg${inSheet ? 's' : 'w'})"/><path d="${path}" class="ln"/>
+    ${xy.map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r="${i === iMax || i === iMin ? 4 : 2.6}" class="${i === iMax ? 'hi' : i === iMin ? 'lo' : ''}"/><text x="${q[0]}" y="${q[1] - 9}" class="${i === iMax ? 'hi' : i === iMin ? 'lo' : ''}">${Math.round(temps[i])}°</text>`).join('')}
+  </svg>
+  <div class="wx-hours" style="width:${W}px">${pts.map(p => `<div><span class="en">${+p.t.slice(11, 13)}時</span>${wxIcon(p.code, 'sm')}<b class="en${p.pp >= 50 ? ' wet' : ''}">${p.pp ?? 0}%</b></div>`).join('')}</div></div>`;
+  const c = w.cur || {}, today0 = wxDay === 0;
+  const tiles = today0
+    ? [['風速', `${Math.round(c.wind_speed_10m ?? 0)}<small>km/h</small>`], ['湿度', `${Math.round(c.relative_humidity_2m ?? 0)}<small>%</small>`], ['体感', `${Math.round(c.apparent_temperature ?? 0)}°`], ['UV', `${Math.round(d.uv ?? 0)}`]]
+    : [['降水', `${d.pp ?? 0}<small>%</small>`], ['UV', `${Math.round(d.uv ?? 0)}`], ['最高', `${Math.round(d.max)}°`], ['最低', `${Math.round(d.min)}°`]];
+  const big = today0 && c.temperature_2m != null ? c.temperature_2m : d.max;
+  return `<div class="wxc">
+    <div class="seg2 wx-tab"><button data-wxd="0" class="${wxDay === 0 ? 'on' : ''}">今日</button><button data-wxd="1" class="${wxDay === 1 ? 'on' : ''}">明日</button></div>
+    <div class="wx-top">
+      <div class="wx-now">${wxIcon(today0 && c.weather_code != null ? c.weather_code : d.code, 'lg')}<div><b class="en">${Math.round(big)}<i>°</i></b><span>${WX(today0 && c.weather_code != null ? c.weather_code : d.code)[1]}</span><small>最高 <em class="hi">${Math.round(d.max)}°</em> ／ 最低 <em class="lo">${Math.round(d.min)}°</em></small></div></div>
+      <div class="wx-tiles">${tiles.map(([k, v]) => `<div><small>${k}</small><b class="en">${v}</b></div>`).join('')}</div>
+    </div>
+    <div class="wx-sub">時間ごとの気温と降水確率</div>${chart}
+    <div class="wx-foot en">大阪 ・ ${hm(new Date(w.at))} 更新</div>
+  </div>`;
+};
+const renderWx = () => { $('wxBody').innerHTML = wxCard(true); };
+const openWx = () => { wxDay = 0; renderWx(); $('wxSheet').classList.add('on'); $('scrim').classList.add('on', 'wx'); loadWeather(); };
+const closeWx = () => { $('wxSheet').classList.remove('on'); $('scrim').classList.remove('on', 'wx'); };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-wxd]'); if (!b) return;
+  wxDay = +b.dataset.wxd; if ($('wxSheet').classList.contains('on')) renderWx(); if (sheet.dataset.snap !== 'peek') renderBody();
+});
 
 // ===== 文の読み取り（GASがないとき・ひとこと記録の下ごしらえ） =====
 const DOWS = { '日': 0, '月': 1, '火': 2, '水': 3, '木': 4, '金': 5, '土': 6 };
@@ -261,8 +325,9 @@ const setWorking = on => {
 const renderStatus = () => {
   const d = new Date(), t = today();
   const evN = S.events.filter(e => e.date === t).length;
-  const w = S.weather && S.weather.date === t ? `<span class="sep"></span><span class="w">${WX(S.weather.code)[0]} ${Math.round(S.weather.max)}°/${Math.round(S.weather.min)}°</span>` : '';
-  $('status').innerHTML = `<span class="d">${d.getMonth() + 1}/${d.getDate()} ${['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()]}</span>${w}<span class="sep"></span><span class="duty">当番 <b>${CHARS[dutyFor()].name}</b></span><span class="sep"></span><span>予定 ${evN}</span>${(() => { const c = curBlock(); return c.cur ? `<span class="sep"></span><button class="nowchip" data-sched>いま <b>${esc(c.cur.name)}</b></button>` : ''; })()}${(() => { const c = planCalc(); return c.set ? `<span class="sep"></span><span>今日 <b class="${c.todayLeft < 0 ? 'neg' : ''}">${yen(c.todayLeft)}</b></span>` : ''; })()}`;
+  const w = S.weather && S.weather.date === t ? `<span class="sep"></span><button class="w" data-wx>${wxIcon(S.weather.code, 'xs')}${Math.round(S.weather.max)}°<i>/</i>${Math.round(S.weather.min)}°</button>` : '';
+  const pc = planCalc();
+  $('status').innerHTML = `<span class="d">${d.getMonth() + 1}/${d.getDate()} ${['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()]}</span>${w}<span class="sep"></span><span class="duty">当番 <b>${CHARS[dutyFor()].name}</b></span>${pc.set ? `<span class="sep"></span><span class="yen">今日 <b class="${pc.todayLeft < 0 ? 'neg' : ''}">${yen(pc.todayLeft)}</b></span>` : ''}`;
 };
 
 // 話し相手の切り替え
@@ -289,7 +354,7 @@ const spaceCard = id => {
   const b = document.createElement('button');
   b.className = 'space';
   b.innerHTML = `<div class="thumb" style="background-image:url('${lob.poster}')"><span>${c.en}'S ROOM</span></div>
-    <div class="row"><i class="ic" style="background:linear-gradient(135deg,${c.accent},${c.accent2})"></i><div class="tt"><b>${esc(c.room)}</b><small>スペース</small></div><span class="dots">•••</span></div>`;
+    <div class="row"><i class="ic" style="background:url(${avatarSrc(id)}) center/cover;box-shadow:0 0 0 2px #fff,0 0 0 3.5px ${c.accent}"></i><div class="tt"><b>${esc(c.room)}</b><small>タップで部屋へ</small></div><span class="go-arrow"></span></div>`;
   b.onclick = () => openRoom(id);
   return b;
 };
@@ -555,6 +620,7 @@ const scoldCheck = () => {
 };
 
 const W = {
+  weather() { return `<div class="card wcard" data-w="weather"><div class="card-h"><div><span class="lbl">WEATHER</span><b>大阪の天気</b></div></div>${wxCard(false)}</div>`; },
   record(full) {
     const t = today(), L = S.logs.filter(l => ymd(new Date(l.ts)) === t).sort((a, b) => a.ts - b.ts);
     const sl = sleepByWake(), lastN = sl[t];
@@ -570,7 +636,7 @@ const W = {
     const open = S.todos.filter(t => !t.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
     const done = S.todos.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
     const list = full ? [...open, ...done.slice(0, 15)] : open.slice(0, 4), rest = full ? 0 : open.length - list.length;
-    return `<div class="card" data-w="todo"><div class="card-h"><div><span class="lbl">TODO</span><b>やること</b></div>${!full && S.todos.length ? '<button class="more" data-act="full">MORE ›</button>' : ''}</div>
+    return `<div class="card" data-w="todo" style="--pat:url(${PATTERN[roomChar] || PATTERN.mika})"><div class="card-h"><div><span class="lbl">TODO</span><b>やること</b></div>${!full && S.todos.length ? '<button class="more" data-act="full">MORE ›</button>' : ''}</div>
       ${list.length ? list.map(t => `<div class="item${t.done ? ' done' : ''}" data-id="${t.id}">
         <button class="ck" data-act="toggle"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
         <span class="t">${esc(t.text)}${t.repeat ? `<span class="rep">↻ ${repLabel(t.repeat)}</span>` : ''}</span>${t.done ? '' : dueLabel(t.due)}${full ? '<button class="x" data-act="delTodo">×</button>' : ''}</div>`).join('') : '<div class="empty">やることはないよ</div>'}
@@ -793,14 +859,21 @@ const schedLine = (ch, cat) => pick((SCHED_LINES[ch] || SCHED_LINES.mika)[cat ==
 
 let scTab = 'today', scEdit = null, S3 = null, scShown = null, scTimer = 0;
 const scBubble = (text, hold) => {
-  const b = $('scBubble'); b.textContent = text; b.classList.add('on');
+  const b = $('scBubble'), ch = dutyFor();
+  $('scWho').textContent = CHARS[ch].name; $('scWhoImg').src = `face_${ch}.png`; $('scSay').textContent = text;
+  b.style.setProperty('--acc', CHARS[ch].accent); b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
   clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('on'), hold ? 9000 : 5200);
 };
 const renderSchedHead = () => {
   const c = curBlock(), d = new Date();
   $('scClock').textContent = hm(d);
   $('scNow').textContent = c.cur ? c.cur.name : SCHED_LABEL[c.cat];
-  $('scNowSub').textContent = c.cur ? `あと${c.cur.m + c.cur.min - c.mins}分${c.next ? `・つぎ ${fmtM(c.next.m)} ${c.next.name}` : ''}` : c.next ? `つぎ ${fmtM(c.next.m)} ${c.next.name}` : '';
+  $('scNowSub').textContent = c.cur ? `${fmtM(c.cur.m % 1440)}〜${fmtM((c.cur.m + c.cur.min) % 1440)}${c.next ? ` ・ つぎ ${fmtM(c.next.m % 1440)} ${c.next.name}` : ''}` : c.next ? `つぎ ${fmtM(c.next.m % 1440)} ${c.next.name}` : 'きょうの予定はおしまい';
+  const left = c.cur ? c.cur.m + c.cur.min - c.mins : c.next ? c.next.m - c.mins : 0, rate = c.cur ? (c.mins - c.cur.m) / c.cur.min : 0;
+  $('scLeft').textContent = left > 99 ? Math.round(left / 60) + 'h' : left;
+  $('scLeft').nextElementSibling.textContent = left > 99 ? 'くらい' : '分';
+  $('scRing').style.strokeDashoffset = (1 - Math.min(1, Math.max(0, rate))) * 169.6;
+  $('scNowBox').style.setProperty('--cc', `var(--c-${c.cat === 'none' ? 'free' : c.cat})`);
   $('sched').dataset.cat = c.cat;
 };
 const renderSchedList = () => {
@@ -816,7 +889,7 @@ const renderSchedList = () => {
   const row = x => {
     if (scEdit === x.id) return editRow(x);
     const now = isToday && c.cur && c.cur.id === x.id, past = isToday && x.m + x.min <= c.mins, ck = isToday && done.includes(x.id);
-    return `<div class="sc-item${now ? ' now' : ''}${past ? ' past' : ''}${ck ? ' ck' : ''}" data-id="${x.id}">
+    return `<div class="sc-item${now ? ' now' : ''}${past ? ' past' : ''}${ck ? ' done' : ''}" data-id="${x.id}">
       <span class="tm en">${fmtM(x.m % 1440)}</span><i class="dot c-${catOf(x.name)}"></i>
       <button class="body" data-sa="edit"><b>${esc(x.name)}</b>${now ? '<em>いま</em>' : ''}<small class="en">${fmtM(x.m % 1440)}〜${fmtM((x.m + x.min) % 1440)} · ${x.min}分</small></button>
       ${isToday ? `<button class="ck" data-sa="check" aria-label="済み"></button>` : ''}</div>`;
@@ -838,7 +911,7 @@ $('scList').addEventListener('click', e => {
   if (a === 'edit') { scEdit = id; }
   else if (a === 'new') scEdit = 'new';
   else if (a === 'cancel') scEdit = null;
-  else if (a === 'check') { const d = (S.sched.done[date] ||= []); const i = d.indexOf(id); i < 0 ? d.push(id) : d.splice(i, 1); if (i < 0) { petals(); scBubble(pick(['おつかれさま！', 'えらい！ ひとつ終わったね', 'よくできました'])); S3?.react(); } }
+  else if (a === 'check') { const d = (S.sched.done[date] ||= []); const i = d.indexOf(id); i < 0 ? d.push(id) : d.splice(i, 1); if (i < 0) { petals(); scBubble(pick(SCHED_DONE[dutyFor()] || SCHED_DONE.mika)); S3?.react(); } }
   else if (a === 'del') { const L = scTarget(), x = L.find(v => v.id === id) || L.find(v => v.name === (listFor(date).find(z => z.id === id) || {}).name); if (x) L.splice(L.indexOf(x), 1); scEdit = null; }
   saveSched(); renderSchedList(); renderSchedHead(); syncScene();
 });
@@ -876,11 +949,11 @@ const openSched = async () => {
   clearInterval(scTimer); scTimer = setInterval(() => { if (!$('sched').classList.contains('on')) return clearInterval(scTimer); renderSchedHead(); const before = scShown; syncScene(); if (scShown !== before) renderSchedList(); }, 20000);
   if (!S3) {
     $('scLoad').classList.add('on'); $('scLoad').textContent = 'LOADING';
-    try { S3 = await import('./sched3d.js?v=0.6.0'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); }
+    try { S3 = await import('./sched3d.js?v=0.7.1'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); }
     catch (err) { console.error(err); $('scLoad').textContent = '3Dを読み込めませんでした'; return; }
   }
   S3.start(); scShown = null; syncScene(true);
-  setTimeout(() => $('scList').querySelector('.now')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+  setTimeout(() => { const n = $('scList').querySelector('.now'), p = n && n.closest('.sc-panel'); if (n) p.scrollTo({ top: Math.max(0, n.offsetTop - 170), behavior: 'smooth' }); }, 300);
 };
 
 // ===== シャーレラジオ =====
@@ -982,7 +1055,14 @@ const shopList = () => {
   return [...map.values()];
 };
 const renderKitchen = () => {
-  const d = kDay();
+  const d = kDay(), duty = dutyFor(), ch = CHARS[duty];
+  $('kitchen').style.setProperty('--pat', `url(${PATTERN[duty]})`);
+  // いまどこまで進んだか：決める → 買う → 作る
+  const list0 = shopList(), allMade = d.chosen.length && d.chosen.every(r => d.made.includes(r.url));
+  const stage = !d.chosen.length ? 0 : allMade ? 3 : list0.some(x => !d.bought.includes(x.name)) ? 1 : 2;
+  $('ktHero').innerHTML = `<div class="kh-top"><img src="face_${duty}.png" alt=""><div><span class="lbl">KITCHEN ・ 当番 ${ch.name}</span><p>${esc((KIT_LINES[duty] || KIT_LINES.mika)[stage])}</p></div></div>
+    <div class="kh-steps">${['決める', '買う', '作る'].map((t, i) => `<div class="${i < stage ? 'done' : i === stage ? 'cur' : ''}"><i>${i < stage ? '' : i + 1}</i><span>${t}</span></div>`).join('<b></b>')}</div>`;
+  $('ktHero').style.setProperty('--acc', ch.accent);
   // 今日のごはん
   const cands = d.cands.map((r, i) => {
     const on = d.chosen.some(c => c.url === r.url);
@@ -1001,14 +1081,16 @@ const renderKitchen = () => {
     ${made ? `<div class="grp">COOK</div>${made}` : ''}`;
   // 今日の買い物
   const list = shopList(), bought = d.bought;
-  $('ktShop').innerHTML = `<div class="card-h"><div><span class="lbl">SHOPPING</span><b>今日の買い物</b></div></div>
+  const nb = list.filter(x => bought.includes(x.name)).length;
+  $('ktShop').innerHTML = `<div class="card-h"><div><span class="lbl">SHOPPING</span><b>今日の買い物</b></div>${list.length ? `<span class="kt-count en">${nb}<i>/</i>${list.length}</span>` : ''}</div>
+    ${list.length ? `<div class="kt-prog"><i style="width:${nb / list.length * 100}%"></i></div>` : ''}
     ${list.length ? list.map(x => `<label class="kt-shop${bought.includes(x.name) ? ' ck' : ''}"><input type="checkbox" data-k="buy" data-n="${esc(x.name)}"${bought.includes(x.name) ? ' checked' : ''}><span><b>${esc(x.name)}</b><small>${esc(x.qty)}${x.from ? '　' + esc(x.from) : ''}</small></span></label>`).join('') : '<div class="empty">買うものはないよ。料理を決めると、足りない材料が出るよ</div>'}
     <form class="addrow" id="ktSpent" style="margin-top:8px"><input name="v" inputmode="numeric" placeholder="スーパーの合計（円）"><button class="btn">記録</button></form>
     ${d.spent ? `<p class="kt-note">今日の買い物 ${yen(d.spent)} を記録したよ</p>` : ''}`;
   // 家にあるもの
   $('ktHome').innerHTML = `<div class="card-h"><div><span class="lbl">AT HOME</span><b>家にあるもの</b></div></div>
-    <p class="kt-note">タップで「ある → 少ない → ない」と切り替わります。少ない・ないものは買い物リストに入ります。</p>
-    <div class="kt-chips">${S.kit.staples.map(x => `<button class="kt-chip lv${x.lv}" data-k="lv" data-id="${x.id}">${esc(x.name)}<small>${LV[x.lv]}</small></button>`).join('')}</div>
+    <p class="kt-note">タップで「ある → 少ない → ない」と切り替わります。少ない・ないものは、買い物リストに自動で入ります。</p>
+    <div class="kt-chips">${S.kit.staples.map(x => `<button class="kt-chip lv${x.lv}" data-k="lv" data-id="${x.id}"><span class="lvd">${[0, 1, 2].map(n => `<i class="${n < [0, 1, 3][x.lv] ? 'on' : ''}"></i>`).join('')}</span>${esc(x.name)}</button>`).join('')}</div>
     <form class="addrow" id="ktAddSt"><input name="n" placeholder="調味料・常備品を足す"><button class="btn">追加</button></form>
     <div class="grp">LEFTOVERS</div>
     <div class="kt-chips">${S.kit.left.map(x => `<button class="kt-chip left" data-k="delLeft" data-id="${x.id}">${esc(x.name)}<small>×</small></button>`).join('') || '<span class="kt-note">余っている食材はなし</span>'}</div>
@@ -1082,7 +1164,8 @@ const lunchCheck = () => {
 };
 
 $('schedBack').onclick = () => show('home');
-$('status').addEventListener('click', e => { if (e.target.closest('[data-sched]')) openSched(); });
+$('status').addEventListener('click', e => { if (e.target.closest('[data-sched]')) openSched(); if (e.target.closest('[data-wx]')) openWx(); });
+$('wxClose').onclick = closeWx;
 // 寝る時間を過ぎても開いていたら、当番の子に言われる（1晩に1回）
 const bedtimeCheck = () => {
   const c = curBlock(); if (c.cat !== 'sleep' || S.meta.bedNag === c.date) return;
@@ -1145,7 +1228,7 @@ const fillSelfies = async () => {
       let url = await idbGet(id);
       if (!url) {
         if ($('sched').classList.contains('on')) break;
-        if (!S3) { try { S3 = await import('./sched3d.js?v=0.6.0'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); } catch (e) { break; } }
+        if (!S3) { try { S3 = await import('./sched3d.js?v=0.7.1'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); } catch (e) { break; } }
         url = await S3.snapshot(p.selfie, p.char, (SCHED_OUTFIT[p.selfie] || {})[p.char], (parseInt(id.slice(-4), 36) % 1000) / 1000);
         if (!url) break;
         scShown = null; idbSet(id, url);
@@ -1302,10 +1385,47 @@ const checkReplies = () => {
 setInterval(checkReplies, 10000);
 
 // ===== メニュー =====
-const drawer = on => { $('drawer').classList.toggle('on', on); $('scrim').classList.toggle('on', on); };
+const drawer = on => { if (on) renderTiles(); $('drawer').classList.toggle('on', on); $('scrim').classList.toggle('on', on); };
 $('menuBtn').onclick = () => { $('gasUrl').value = S.settings.gasUrl || ''; $('gasToken').value = S.settings.token || ''; $('gasState').textContent = gasOn() ? 'Claude連携：オン' : 'Claude連携：オフ（簡易モード）'; drawer(true); };
-$('scrim').onclick = () => drawer(false);
+$('scrim').onclick = () => { drawer(false); closeWx(); };
 $('roomlist').innerHTML = CHAR_ORDER.map(id => `<button data-room="${id}"><img src="${avatarSrc(id)}" alt=""><span>${CHARS[id].name}</span></button>`).join('');
+// ===== メニューのタイル（アイコンは自分の画像に差し替えできる） =====
+const TILES = [
+  { act: 'sched', ja: 'SCHEDULE', en: '今日のスケジュール', wide: 1, g: ['#ffcf7a', '#ff9fc6'], svg: '<rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M4 10h16M9 3v4M15 3v4M9 14.5h2M13 14.5h2"/>' },
+  { act: 'kitchen', ja: 'KITCHEN', en: 'キッチン', wide: 1, g: ['#8fdcae', '#ffd47a'], svg: '<path d="M5 11h14v4.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 15.5z"/><path d="M3 11h18M9.5 8c0-1.6 1.2-1.6 1.2-3.2M13.5 8c0-1.6 1.2-1.6 1.2-3.2"/>' },
+  { act: 'diary', ja: 'CuLink', en: 'SNS・日記', g: ['#9cc0ff', '#6f8ff0'], svg: '<path d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 3v-3h-2A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z"/><path d="M12 13.6l-2.4-2.3a1.45 1.45 0 0 1 2.4-1.6 1.45 1.45 0 0 1 2.4 1.6z"/>' },
+  { act: 'radio', ja: 'RADIO', en: 'シャーレラジオ', g: ['#ffb877', '#ff8fbf'], svg: '<rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M7 8.5l9.5-4.5M6.8 12.6h4M6.8 15.8h4"/><circle cx="15.6" cy="14.2" r="2.5"/>' },
+  { act: 'rhythm', ja: 'RHYTHM', en: 'リズムゲーム', g: ['#ff9fd0', '#a98bff'], svg: '<path d="M9 17.5V6.2l10-2.2v11.5"/><circle cx="6.6" cy="17.6" r="2.4"/><circle cx="16.6" cy="15.6" r="2.4"/>' },
+  { act: 'slot', ja: 'SLOT', en: 'シャーレスロット', g: ['#5fb2ff', '#7b62ff'], svg: '<rect x="3" y="6" width="14.5" height="14" rx="3"/><path d="M7.2 10v6M10.25 10v6M13.3 10v6"/><path d="M17.5 11.5h2.6V6.8"/><circle cx="20.1" cy="5.2" r="1.4"/>' },
+];
+S.icons = store.get('icons', {});
+const tileIcon = t => S.icons[t.act] ? `<i class="pi img" style="background-image:url(${S.icons[t.act]})"></i>`
+  : `<i class="pi" style="--g1:${t.g[0]};--g2:${t.g[1]}"><svg viewBox="0 0 24 24">${t.svg}</svg></i>`;
+const tileSub = act => {
+  if (act === 'sched') { const c = curBlock(); const L = c.cur ? c.cur.m + c.cur.min - c.mins : 0; return c.cur ? `いま ${esc(c.cur.name)} ・ あと${L >= 90 ? Math.round(L / 60) + '時間' : L + '分'}` : c.next ? `つぎ ${fmtM(c.next.m % 1440)} ${esc(c.next.name)}` : 'きょうの予定はおしまい'; }
+  if (act === 'kitchen') { const k = S.kit && S.kit.days && S.kit.days[today()]; return k && k.chosen && k.chosen.length ? `今日は ${esc(k.chosen.map(x => x.name).join('・'))}` : '今日のごはんはまだ決めていません'; }
+  return '';
+};
+const renderTiles = () => {
+  $('playTiles').innerHTML = TILES.map(t => `<button class="ptile${t.wide ? ' wide' : ''}" data-act="${t.act}">${tileIcon(t)}<span class="pt-tx"><b class="en">${t.ja}</b><small>${t.en}</small>${t.wide ? `<em>${tileSub(t.act)}</em>` : ''}</span>${t.wide ? '<i class="chev"></i>' : ''}</button>`).join('');
+  $('icSet').innerHTML = TILES.map(t => `<button data-ic="${t.act}">${tileIcon(t)}<small>${t.ja}</small>${S.icons[t.act] ? '<u data-icr="' + t.act + '">戻す</u>' : ''}</button>`).join('');
+};
+let icTarget = null;
+$('icSet').addEventListener('click', e => {
+  const r = e.target.closest('[data-icr]'); if (r) { e.stopPropagation(); delete S.icons[r.dataset.icr]; store.set('icons', S.icons); renderTiles(); return; }
+  const b = e.target.closest('[data-ic]'); if (!b) return; icTarget = b.dataset.ic; $('icFile').value = ''; $('icFile').click();
+});
+$('icFile').onchange = () => {
+  const f = $('icFile').files[0]; if (!f || !icTarget) return;
+  const img = new Image(); img.onload = () => {
+    const c = document.createElement('canvas'), n = 160; c.width = c.height = n; const g = c.getContext('2d');
+    const s = Math.min(img.width, img.height); g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, n, n);   // 真ん中を正方形に切り抜く
+    S.icons[icTarget] = c.toDataURL('image/png'); store.set('icons', S.icons); URL.revokeObjectURL(img.src); renderTiles(); toast('アイコンを変えました');
+  };
+  img.src = URL.createObjectURL(f);
+};
+renderTiles();
+
 $('drawer').addEventListener('click', async e => {
   const rb = e.target.closest('[data-room]'); if (rb) { drawer(false); openRoom(rb.dataset.room); return; }
   const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
@@ -1362,4 +1482,5 @@ setInterval(renderStatus, 60000);
 setInterval(() => { if (!document.hidden) genFeed(); }, 10 * 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { lunchCheck(); bedtimeCheck(); morningCheck(); genFeed(); loadWeather(); checkReplies(); if ($('home').classList.contains('on')) { setAvatar(); renderStatus(); renderChat(); } } });
 addEventListener('resize', renderPeek);
+window.__cuse = { setSnap: s => setSnap(s), show: id => show(id), S };
 })();

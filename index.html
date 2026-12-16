@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/200.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/600.css">
-<link rel="stylesheet" href="style.css?v=0.6.0">
+<link rel="stylesheet" href="style.css?v=0.7.1">
 </head>
 <body>
 
@@ -124,10 +124,13 @@
       <button class="pill gl en" id="schedBack">‹ HOME</button>
       <div class="sc-title gl"><span class="lbl">TODAY'S SCHEDULE</span><b class="en" id="scClock">--:--</b></div>
     </header>
-    <div class="sc-bubble" id="scBubble"></div>
-    <div class="sc-now gl" id="scNowBox"><span class="lbl">NOW</span><b id="scNow">—</b><small id="scNowSub"></small></div>
+    <div class="sc-bubble" id="scBubble"><span class="who"><img id="scWhoImg" alt=""><b id="scWho"></b></span><p id="scSay"></p></div>
   </div>
   <div class="sc-panel gl">
+    <div class="sc-hero" id="scNowBox">
+      <div class="sc-ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" class="bg"/><circle cx="32" cy="32" r="27" class="fg" id="scRing"/></svg><b class="en" id="scLeft">--</b><small>分</small></div>
+      <div class="sc-nowtx"><span class="lbl">NOW</span><b id="scNow">—</b><small id="scNowSub"></small></div>
+    </div>
     <div class="seg3" id="scTabs"><button data-t="today" class="on">今日</button><button data-t="weekday">平日の夜</button><button data-t="holiday">休日</button></div>
     <div class="sc-kind" id="scKind"></div>
     <div class="sc-list" id="scList"></div>
@@ -158,6 +161,7 @@
 <!-- ===== キッチン ===== -->
 <section id="kitchen" class="screen">
   <header class="rd-head"><button class="pill gl en" id="kitBack">‹ HOME</button><div class="rd-ttl"><span class="lbl">KITCHEN</span><b>キッチン</b></div></header>
+  <div class="kt-hero" id="ktHero"></div>
   <div class="kt-card gl" id="ktToday"></div>
   <div class="kt-card gl" id="ktShop"></div>
   <div class="kt-card gl" id="ktHome"></div>
@@ -166,17 +170,11 @@
 
 <!-- ===== メニュー ===== -->
 <div class="scrim" id="scrim"></div>
+<div class="wxsheet gl" id="wxSheet"><div class="wxs-h"><div><span class="lbl en">WEATHER</span><b>大阪の天気</b></div><button class="round sm" id="wxClose" aria-label="閉じる">×</button></div><div id="wxBody"></div></div>
 <aside class="drawer gl" id="drawer">
   <div class="lbl en">MENU</div>
   <h2 class="en">cuse</h2>
-  <div class="play">
-    <button class="ptile wide" data-act="sched"><i class="pi pi-sc"></i><b>今日のスケジュール</b><small class="en">TODAY</small></button>
-    <button class="ptile wide kt" data-act="kitchen"><i class="pi pi-kt"></i><b>キッチン</b><small class="en">KITCHEN</small></button>
-    <button class="ptile" data-act="diary"><i class="pi pi-cl"></i><b>CuLink</b><small class="en">SNS · DIARY</small></button>
-    <button class="ptile" data-act="radio"><i class="pi pi-rd"></i><b>ラジオ</b><small class="en">RADIO</small></button>
-    <button class="ptile" data-act="rhythm"><i class="pi pi-rh"></i><b>リズムゲーム</b><small class="en">RHYTHM</small></button>
-    <button class="ptile" data-act="slot"><i class="pi pi-sl"></i><b>スロット</b><small class="en">SLOT</small></button>
-  </div>
+  <div class="play" id="playTiles"></div>
   <div class="lbl en" style="margin-top:16px">ROOMS</div>
   <div class="roomlist" id="roomlist"></div>
   <div class="lbl en" style="margin-top:16px">SOUND</div>
@@ -187,6 +185,9 @@
     <label class="field"><span>GASのURL</span><input id="gasUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
     <label class="field"><span>合言葉（APP_TOKEN）</span><input id="gasToken" placeholder="GASに設定した合言葉"></label>
     <div class="row2"><button class="btn" data-act="saveGas">保存</button><button class="btn ghost" data-act="testGas">接続テスト</button></div>
+    <div class="field"><span>メニューのアイコン（タップで画像を選ぶ）</span></div>
+    <div class="icset" id="icSet"></div>
+    <input type="file" accept="image/*" id="icFile" hidden>
     <button class="dbtn danger" data-act="clearAll">すべてのデータを消す</button>
   </details>
   <p class="ver en" id="ver"></p>
@@ -195,9 +196,9 @@
 <div class="toast" id="toast"></div>
 <div class="fx" id="fx"></div>
 
-<script src="data.js?v=0.6.0"></script>
-<script src="voices.js?v=0.6.0"></script>
-<script src="audio.js?v=0.6.0"></script>
-<script src="app.js?v=0.6.0"></script>
+<script src="data.js?v=0.7.1"></script>
+<script src="voices.js?v=0.7.1"></script>
+<script src="audio.js?v=0.7.1"></script>
+<script src="app.js?v=0.7.1"></script>
 </body>
 </html>

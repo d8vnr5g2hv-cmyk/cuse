@@ -120,6 +120,7 @@ const isNight = () => { const h = new Date().getHours(); return h >= 18 || h < 6
 function put(id, x, z, r = 0, y = 0) {
   if (!FURN[id]) return null;
   const o = FURN[id].clone(true); o.scale.setScalar(FS); o.position.set(x, y, z); o.rotation.y = r;
+  if (id.startsWith("rug")) { o.scale.y = FS * 0.08; o.position.y = y + 0.001; }   // ラグは薄く敷く（足が沈んで見えないように）
   o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   world.add(o); return o;
 }

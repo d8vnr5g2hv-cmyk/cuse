@@ -22,12 +22,15 @@ const SMALL = { C: 36.0, R: 7.3, B: 1092, P: 1092 };
 const PAY = { G: 8, C: 2, B: 14, P: 10, BIG: 240, REG: 96 };
 const SET_W = [30, 20, 20, 15, 10, 5];               // ランダムのときの設定の出やすさ（％）
 const randSet = () => { let r = Math.random() * 100; for (let i = 0; i < 6; i++) { if ((r -= SET_W[i]) < 0) return i + 1; } return 1; };
-// 日付が変わったら：昨日の設定を記録して、今日の設定を決め、メダルを50枚
+// 日付が変わったら：昨日の設定を記録して、今日の設定を決め、メダルを300枚（持ちメダルはそのまま貯まる）
+const DAILY = 300, CAP = 9999999;
 const today = ymd();
 if (st.day !== today) {
   if (st.day) { (st.past ||= []).unshift({ d: st.day, s: st.setToday, mode: st.mode }); st.past = st.past.slice(0, 7); }
-  Object.assign(st, { day: today, setToday: randSet(), games: 0, big: 0, reg: 0, since: 0, log: [], coins: (st.coins || 0) + 50 });
+  Object.assign(st, { day: today, setToday: randSet(), games: 0, big: 0, reg: 0, since: 0, log: [], coins: Math.min(CAP, (st.coins || 0) + DAILY) });
 }
+if (!st.v7) { st.v7 = 1; st.coins = Math.min(CAP, (st.coins || 0) + DAILY); }   // v0.7：毎日の枚数を増やした分を今日も渡す
+const addCoins = n => { st.coins = Math.min(CAP, st.coins + n); };
 st.mode ??= 'random';
 const setting = () => st.mode === 'random' ? st.setToday : st.mode;
 
@@ -40,18 +43,42 @@ const STRIPS = [
   ['7', 'G', 'R', 'BAR', 'G', 'B', 'R', 'G', 'C', 'R', '7', 'G', 'R', 'P', 'G', 'BAR', 'R', 'G', 'B', 'R', 'G'],
 ];
 const N = 21, SPEED = 24;                             // 1秒に回るコマ数
-const symHTML = s => s === '7' ? '<span class="seven">7</span>' : s === 'BAR' ? '<span class="bar">BAR</span>' : `<img src="face_${FACE[s]}.png" alt="">`;
-const reels = STRIPS.map((strip, i) => {
+const KEYOF = { '7': '7', BAR: 'bar', G: 'hoshino', C: 'mika', R: 'yuuka', B: 'hina', P: 'miyako' };
+// 自分で作った図柄の画像（slot_sym_〇〇.png）があればそれを使う。なければSVGの図柄
+const USER = {};
+const probe = k => new Promise(res => { const im = new Image(); const t = setTimeout(() => res(false), 1500); im.onload = () => { clearTimeout(t); USER[k] = im.src; res(true); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = `slot_sym_${k}.png`; });
+document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute"><defs>
+  <linearGradient id="g7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc2df"/><stop offset=".42" stop-color="#ff4fa3"/><stop offset=".72" stop-color="#8a63ff"/><stop offset="1" stop-color="#2a6fe8"/></linearGradient>
+  <linearGradient id="gGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3cf"/><stop offset=".35" stop-color="#e8c77a"/><stop offset=".7" stop-color="#b8893a"/><stop offset="1" stop-color="#f3dc9c"/></linearGradient>
+  <linearGradient id="gNavy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34407a"/><stop offset="1" stop-color="#121a44"/></linearGradient>
+  <linearGradient id="gGloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <clipPath id="cFace" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath>
+</defs></svg>`);
+const SEVEN = '<path d="M20 15h62v13L52 88H31l29-58H20z"/>';
+const symSVG = s => {
+  const k = KEYOF[s]; if (USER[k]) return `<img class="u" src="${USER[k]}" alt="">`;
+  if (s === '7') return `<svg viewBox="0 0 100 100"><g stroke-linejoin="round">${SEVEN.replace('<path', '<path fill="none" stroke="#1c2340" stroke-width="13"')}${SEVEN.replace('<path', '<path fill="none" stroke="url(#gGold)" stroke-width="7"')}${SEVEN.replace('<path', '<path fill="url(#g7)"')}</g><path d="M25 19h52v5H28z" fill="#fff" opacity=".55"/><path d="M83 10l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff"/></svg>`;
+  if (s === 'BAR') return `<svg viewBox="0 0 100 100"><rect x="8" y="30" width="84" height="40" rx="9" fill="url(#gGold)"/><rect x="12" y="34" width="76" height="32" rx="6" fill="url(#gNavy)"/><rect x="15" y="37" width="70" height="26" rx="4" fill="none" stroke="#e8c77a" stroke-width="1.2" opacity=".7"/><text x="50" y="58.5" text-anchor="middle" font-family="Inter Tight,system-ui,sans-serif" font-weight="700" font-size="21" letter-spacing="3" fill="#fff">BAR</text><rect x="14" y="36" width="72" height="9" rx="4" fill="url(#gGloss)" opacity=".35"/></svg>`;
+  const c = CHARS[k];   // キャラの図柄：金の縁取りのメダル
+  return `<svg viewBox="0 0 100 100"><defs><linearGradient id="ga${s}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c.accent2}"/><stop offset="1" stop-color="${c.accent}"/></linearGradient></defs>
+    <circle cx="50" cy="50" r="45" fill="url(#gGold)"/><circle cx="50" cy="50" r="41" fill="url(#ga${s})"/><circle cx="50" cy="50" r="36.5" fill="#fff"/>
+    <image href="face_${k}.png" x="15" y="15" width="70" height="70" clip-path="url(#cFace)" preserveAspectRatio="xMidYMid slice"/>
+    <circle cx="50" cy="50" r="35" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <ellipse cx="50" cy="27" rx="27" ry="12" fill="url(#gGloss)" opacity=".55"/></svg>`;
+};
+const reels = STRIPS.map((strip) => {
   const el = document.createElement('div'); el.className = 'reel';
   const sEl = document.createElement('div'); sEl.className = 'strip';
-  sEl.innerHTML = [...strip, ...strip, ...strip].map(s => `<div class="sym">${symHTML(s)}</div>`).join('');
   el.appendChild(sEl); $('win').appendChild(el);
   return { el, sEl, strip, pos: Math.floor(Math.random() * N), spinning: false, target: null, stopped: true };
 });
+const buildStrips = () => reels.forEach(r => { r.sEl.innerHTML = [...r.strip, ...r.strip, ...r.strip].map(s => `<div class="sym">${symSVG(s)}</div>`).join(''); });
 let SH = 60;
 const layout = () => {
-  const w = reels[0].el.clientWidth || 100; SH = Math.round(Math.min(w * 0.82, (innerHeight * 0.33) / 3));
-  document.documentElement.style.setProperty('--sh', SH + 'px'); document.documentElement.style.setProperty('--rh', SH * 3 + 'px');
+  const box = $('reelbox'), bw = box.clientWidth - 12 - 10, bh = box.clientHeight - 12;
+  SH = Math.max(40, Math.floor(Math.min(bw / 3 * 0.86, bh / 3)));
+  const RW = Math.floor(Math.min(bw / 3, SH * 1.18));
+  const R = document.documentElement.style; R.setProperty('--sh', SH + 'px'); R.setProperty('--rh', SH * 3 + 'px'); R.setProperty('--rw', RW + 'px');
   reels.forEach(draw);
 };
 const mod = (a, n = N) => ((a % n) + n) % n;
@@ -84,27 +111,36 @@ const voice = (prefer = 'short') => {
 
 /* ---------- 画面 ---------- */
 const LINES = {
+  idle: { mika: 'ねえねえようへい先生、今日の台は何設定かな☆', hoshino: 'うへ〜、のんびり回そっか〜。おじさん横で見てるね〜', hina: '……熱くなりすぎないようにね。見てるから', mari: '先生に幸運がありますように。お祈りしていますね', miyako: '台の挙動を監視します。いつでもどうぞ、先生', yuuka: '今日の設定、データから推測してみましょうか' },
   lamp: { mika: 'ペカった☆ ようへい先生、7を狙って！', hoshino: 'うへ〜、光ったよ〜。7、狙ってみよ〜', hina: '……光った。落ち着いて7を狙って', mari: '光りました！ 主のお導きです、7を狙いましょう', miyako: 'ヘイロー点灯を確認。7を狙ってください', yuuka: '光りました！ 計算どおりです。7を狙って！' },
-  big: { mika: 'BIGだー！ さすが先生☆', hoshino: 'BIGだね〜。おじさん、ちょっと嬉しいかも〜', hina: 'BIG。……ちゃんと取れたね', mari: 'BIGです！ 恵みに感謝を', miyako: 'BIG確保。任務完了です', yuuka: 'BIG！ 収支プラスに一歩前進です！' },
-  reg: { mika: 'REGかー、でもおめでとう☆', hoshino: 'REGか〜。まあまあだね〜', hina: 'REG。次はBIGを取ろう', mari: 'REGですね。小さな恵みにも感謝を', miyako: 'REGです。引き続き警戒を', yuuka: 'REGですね。……次はBIGを引いてください' },
-  idle: { mika: 'ねえねえ先生、今日の台は何設定かな☆', hoshino: 'うへ〜、のんびり回そ〜', hina: '……熱くなりすぎないようにね', mari: '先生に幸運がありますように', miyako: '台の挙動を監視中です', yuuka: 'メダルは計画的に使ってくださいね' },
-  broke: { yuuka: 'もう、メダルがなくなったじゃないですか！ 明日また50枚もらえますから、今日はここまでです！' },
+  big: { mika: 'BIGだー！ さすが先生☆ 一緒に喜んじゃう！', hoshino: 'BIGだね〜。おじさん、ちょっと嬉しいかも〜', hina: 'BIG。……ちゃんと取れたね。よかった', mari: 'BIGです！ 恵みに感謝を……！', miyako: 'BIG確保。任務完了です、先生', yuuka: 'BIG！ 収支プラスに一歩前進です！' },
+  reg: { mika: 'REGかー、でもおめでとう☆', hoshino: 'REGか〜。まあまあだね〜、うへ', hina: 'REG。次はBIGを取ろう', mari: 'REGですね。小さな恵みにも感謝を', miyako: 'REGです。引き続き警戒を', yuuka: 'REGですね。設定判別には大事なデータです' },
+  replay: { mika: 'リプレイ☆ もう一回タダだよ！', hoshino: 'リプレイだ〜。もう一回いけるね〜', hina: 'リプレイ。そのままもう一回', mari: 'リプレイです。もう一度どうぞ', miyako: 'リプレイ。弾薬消費なしで再攻撃です', yuuka: 'リプレイです。メダルは減りませんよ' },
+  win: { mika: 'やった☆ ちょっと増えたね！', hoshino: 'お〜、ちょっと増えたね〜', hina: '……うん、悪くない', mari: 'まあ、ささやかな恵みですね', miyako: '小役を回収しました', yuuka: '小役も積み重ねが大事です' },
+  miss: { mika: n => `あっ、${n}こぼしちゃった……ドンマイ☆`, hoshino: n => `うへ〜、${n}こぼしちゃったね〜`, hina: n => `${n}、取りこぼし。次は落ち着いて`, mari: n => `${n}が……次はきっと大丈夫です`, miyako: n => `${n}を取りこぼしました。目押しを修正しましょう`, yuuka: n => `${n}、取りこぼしです！ もったいない……` },
+  gase: { mika: 'えー、なにもないの！？ ずるーい', hoshino: 'うへ〜、なにもなかった〜', hina: '……ガセね', mari: 'あら……試練でしょうか', miyako: '誤報でした。警戒を継続します', yuuka: 'ガセですね。期待値には影響しません' },
+  broke: { mika: 'メダル、なくなっちゃった……明日また300枚もらえるから、今日はここまでにしよ？', hoshino: 'うへ〜、メダルなくなっちゃったね〜。明日また300枚もらえるし、今日はおしまいにしよ〜', hina: 'メダルがなくなったわ。明日また300枚。今日はここまでにして、休んで', mari: 'メダルが尽きてしまいましたね。明日また300枚いただけます。今日はここまでにしましょう', miyako: 'メダル残量ゼロ。明日300枚の補給があります。本日の作戦は終了です', yuuka: 'もう、メダルがなくなったじゃないですか！ 明日また300枚もらえますから、今日はここまでです！' },
 };
-const say = t => { $('msg').textContent = t; };
+const FRUIT = { G: 'ホシノ', C: 'ミカ', B: 'ヒナ', P: 'ミヤコ' };
+const say = t => { $('msgT').textContent = t; };
 const flashWin = () => { $('cab').classList.add('win'); $('win').classList.remove('hit'); void $('win').offsetWidth; $('win').classList.add('hit'); setTimeout(() => $('cab').classList.remove('win'), 900); };
-const lampOn = on => { $('lamp').classList.toggle('on', on); };
+const lampOn = (on, burst) => { $('lamp').classList.toggle('on', on); if (on && burst) { const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); navigator.vibrate?.(60); } };
 document.documentElement.style.setProperty('--halo', CH.accent2 || CH.accent);
 $('haloSvg').innerHTML = `<defs><linearGradient id="hg" x1="0" x2="1"><stop offset="0" stop-color="${CH.accent}"/><stop offset="1" stop-color="${CH.accent2}"/></linearGradient></defs>
   <ellipse cx="50" cy="50" rx="40" ry="16" fill="none" stroke="url(#hg)" stroke-width="7"/>
   <ellipse cx="50" cy="50" rx="26" ry="9" fill="none" stroke="url(#hg)" stroke-width="4" opacity=".8"/>
   ${[0, 60, 120, 180, 240, 300].map(a => `<circle cx="${50 + Math.cos(a * Math.PI / 180) * 40}" cy="${50 + Math.sin(a * Math.PI / 180) * 16}" r="3.5" fill="${CH.accent2}"/>`).join('')}`;
 $('dutyName').textContent = `当番 ${CH.name}`;
-$('artImg').src = (CH.lobbies[CH.lobbies.length - 1] || CH.lobbies[0]).poster;
-$('msg').dataset.name = CH.name;
+// 自分で用意した背景・上パネルの画像があれば使う
+{ const im = new Image(); im.onload = () => { $('hallBg').style.backgroundImage = `linear-gradient(rgba(8,12,34,.35),rgba(8,12,34,.75)),url(${im.src})`; $('hallBg').classList.add('img'); }; im.src = 'slot_bg.jpg'; }
+{ const im = new Image(); im.onload = () => { $('artImg').src = im.src; }; im.src = 'slot_panel.jpg'; }
+const SPL = `splash_${DUTYC}_${1 + Math.floor(Math.random() * 6)}.webp`;
+$('artImg').src = SPL;
+$('msgName').textContent = CH.name; $('msgFace').src = $('dutyFace').src = `face_${DUTYC}.png`; document.documentElement.style.setProperty('--acc', CH.accent);
 const renderCounter = () => {
   $('cG').textContent = st.since; $('cB').textContent = st.big; $('cR').textContent = st.reg; $('cT').textContent = st.games;
-  $('credit').textContent = st.coins;
-  $('hist').innerHTML = (st.log || []).slice(0, 12).map(x => `<span class="${x.t}">${x.g}</span>`).join('');
+  $('credit').textContent = Math.min(st.coins, 99999); $('coins').textContent = st.coins.toLocaleString();
+  $('hist').innerHTML = (st.log || []).length ? (st.log || []).slice(0, 12).map(x => `<span class="${x.t}">${x.g}</span>`).join('') : '<em>ボーナス履歴はまだありません</em>';
 };
 
 /* ---------- ゲーム ---------- */
@@ -160,7 +196,7 @@ const startGame = () => {
   if (phase !== 'idle') return;
   Snd.unlock();
   if (!replay) {
-    if (st.coins < 3) { say(LINES.broke.yuuka); const v = (VOICES.yuuka || [])[7]; if (v) Snd.playVoice(v, () => {}, () => {}); return; }
+    if (st.coins < 3) { say(LINES.broke[DUTYC]); return; }
     st.coins -= 3; for (let i = 0; i < 3; i++) SFX.coin(i);
   }
   replay = false; payNow = 0; $('pay').textContent = 0; if (!lit) say('…');
@@ -173,11 +209,11 @@ const startGame = () => {
     cutPlanned = lampWhen === 'third' && Math.random() < 0.3;
   } else { lampWhen = null; cutPlanned = !lit && Math.random() < 1 / 600; }   // ガセのカットイン
   SFX.lever(); phase = 'spin'; stoppedCount = 0;
-  reels.forEach((r, i) => { r.final = null; r.target = null; r.stopped = false; setTimeout(() => (r.spinning = true), i * 70); });
+  reels.forEach((r, i) => { r.final = null; r.target = null; r.stopped = false; setTimeout(() => { r.spinning = true; r.el.classList.add('blur'); }, i * 70); });
   document.querySelectorAll('.stop').forEach(b => b.classList.add('ready'));
   $('go').disabled = true;
   if (lampWhen === 'prem') premium();
-  else if (lampWhen === 'lever') { lit = true; lampOn(true); SFX.lamp(); voice('short'); say(LINES.lamp[DUTYC]); }
+  else if (lampWhen === 'lever') { lit = true; lampOn(true, true); SFX.lamp(); voice('short'); say(LINES.lamp[DUTYC]); }
   renderCounter(); save();
 };
 const stopReel = (ri) => {
@@ -194,21 +230,22 @@ const onReelStopped = () => {
   const res = judge(lineSyms());
   const finish = () => {
     if (res === 'BIG' || res === 'REG') return enterBonus(res);
-    if (res === 'R') { replay = true; say('リプレイ。もう一回！'); }
-    else if (res && PAY[res]) { flashWin(); payNow = PAY[res]; st.coins += payNow; $('pay').textContent = payNow; for (let i = 0; i < Math.min(payNow, 8); i++) SFX.coin(i); fly('+' + payNow); }
-    else if (flag && flag !== 'R') say(`${flag === 'G' ? 'ブドウ' : flag === 'C' ? 'チェリー' : flag === 'B' ? 'ベル' : 'ピエロ'}こぼしちゃったね`);
-    if (lampWhen === 'third' && !lit) { lit = true; lampOn(true); SFX.lamp(); voice('short'); say(LINES.lamp[DUTYC]); }
+    if (res === 'R') { replay = true; say(LINES.replay[DUTYC]); }
+    else if (res && PAY[res]) { flashWin(); payNow = PAY[res]; addCoins(payNow); $('pay').textContent = payNow; for (let i = 0; i < Math.min(payNow, 8); i++) SFX.coin(i); fly('+' + payNow); if (Math.random() < 0.35) say(LINES.win[DUTYC]); }
+    else if (flag && flag !== 'R') say(LINES.miss[DUTYC](FRUIT[flag]));
+    else if (wasCut && !lit && lampWhen !== 'third') say(LINES.gase[DUTYC]);
+    if (lampWhen === 'third' && !lit) { lit = true; lampOn(true, true); SFX.lamp(); voice('short'); say(LINES.lamp[DUTYC]); }
     phase = 'idle'; $('go').disabled = false; renderCounter(); save();
   };
-  if (cutPlanned) { cutPlanned = false; cutIn(finish); } else finish();
+  const wasCut = cutPlanned; if (cutPlanned) { cutPlanned = false; cutIn(finish); } else finish();
 };
 const enterBonus = (t) => {
   lampOn(false); lit = false; bonus = null; st.pend = null; lampWhen = null;
-  const pay = PAY[t]; st.coins += pay; flashWin();
+  const pay = PAY[t]; addCoins(pay); flashWin();
   st.log = [{ t: t === 'BIG' ? 'B' : 'R', g: st.since }, ...(st.log || [])].slice(0, 30);
   t === 'BIG' ? st.big++ : st.reg++; st.since = 0;
   save(); renderCounter();
-  $('bnImg').src = `face_${DUTYC}.png`; $('bnT').textContent = t === 'BIG' ? 'BIG BONUS' : 'REGULAR BONUS';
+  $('bnImg').src = SPL; $('bnT').textContent = t === 'BIG' ? 'BIG BONUS' : 'REGULAR BONUS';
   $('bonus').classList.add('on'); SFX.fan();
   const bg = t === 'BIG' ? (BGM[DUTYC] || [BGM.home])[0] : BGM.title; Snd.playBgm(bg, 0.4);
   voice('long'); say(LINES[t === 'BIG' ? 'big' : 'reg'][DUTYC]);
@@ -228,7 +265,7 @@ const premium = () => {
   const lb = pick(CH.lobbies), pv = $('premV'); pv.src = lb.src; pv.currentTime = 0; pv.play().catch(() => {});
   $('prem').classList.add('on'); phase = 'prem';
   const list = (VOICES[DUTYC] || []).slice().sort((a, b) => b.d - a.d); if (list[0]) Snd.playVoice(list[0], () => {}, () => {});
-  setTimeout(() => { $('prem').classList.remove('on'); pv.pause(); phase = 'spin'; lit = true; lampOn(true); SFX.lamp(); say(LINES.lamp[DUTYC]); }, 3200);
+  setTimeout(() => { $('prem').classList.remove('on'); pv.pause(); phase = 'spin'; lit = true; lampOn(true, true); SFX.lamp(); say(LINES.lamp[DUTYC]); }, 3200);
 };
 
 /* ---------- ループ ---------- */
@@ -241,7 +278,7 @@ const frame = (now) => {
     // 目標のコマまで回してから止める（最大4コマのすべり）
     let dist = mod(mod(r.pos) - r.target); if (dist > N - 0.5) dist = 0;
     const step = SPEED * dt;
-    if (dist <= step) { r.pos = r.target; r.spinning = false; draw(r); r.el.animate([{ transform: 'translateY(4px)' }, { transform: 'translateY(0)' }], { duration: 120 }); onReelStopped(); }
+    if (dist <= step) { r.pos = r.target; r.spinning = false; r.el.classList.remove('blur'); draw(r); r.el.animate([{ transform: 'translateY(4px)' }, { transform: 'translateY(0)' }], { duration: 120 }); onReelStopped(); }
     else { r.pos -= step; draw(r); }
   }
   requestAnimationFrame(frame);
@@ -253,6 +290,7 @@ $('bet').onclick = startGame;
 document.querySelectorAll('.stop').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); stopReel(+b.dataset.r); }));
 addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') startGame(); if ('jkl'.includes(e.key)) stopReel('jkl'.indexOf(e.key)); });
 $('back').onclick = () => { location.href = 'index.html'; };
+if ($('setBtn')) $('setBtn').title = '台の設定';
 const renderSets = () => {
   $('sets').innerHTML = ['random', 1, 2, 3, 4, 5, 6].map(v => `<button data-s="${v}" class="${st.mode === v ? 'on' : ''}">${v === 'random' ? 'ランダム' : '設定' + v}</button>`).join('');
   $('yest').textContent = (st.past || []).length ? '答え合わせ：' + st.past.slice(0, 3).map(x => `${x.d.slice(5).replace('-', '/')} 設定${x.s}${x.mode !== 'random' ? '（固定）' : ''}`).join('　') : '答え合わせは明日から見られます';
@@ -262,7 +300,8 @@ $('closeSet').onclick = () => $('sheet').classList.remove('on');
 $('sets').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; st.mode = b.dataset.s === 'random' ? 'random' : +b.dataset.s; if (st.mode !== 'random') st.past = st.past || []; save(); renderSets(); };
 document.addEventListener('pointerdown', () => { Snd.unlock(); Snd.playBgm(BGM.home, 1.5); }, { once: true });
 
-layout(); renderCounter(); lampOn(lit); say(lit ? LINES.lamp[DUTYC] : LINES.idle[DUTYC]);
+Promise.all(Object.values(KEYOF).map(probe)).then(() => { buildStrips(); layout(); });
+buildStrips(); layout(); renderCounter(); lampOn(lit); say(lit ? LINES.lamp[DUTYC] : LINES.idle[DUTYC]);
 requestAnimationFrame(frame);
-window.__slot = { st, setting, reels };
+window.__slot = { st, setting, reels, lampOn, enterBonus };
 })();
