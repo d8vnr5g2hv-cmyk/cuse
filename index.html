@@ -15,8 +15,8 @@
 <link rel="icon" type="image/png" href="icon_192.png">
 <script type="importmap">{"imports":{"three":"./three.module.js","three/addons/loaders/GLTFLoader.js":"./GLTFLoader.js","three/addons/controls/OrbitControls.js":"./OrbitControls.js","three/addons/utils/SkeletonUtils.js":"./SkeletonUtils.js"}}</script>
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="fonts.css?v=0.11.1">
-<link rel="stylesheet" href="style.css?v=0.11.1">
+<link rel="stylesheet" href="fonts.css?v=0.12.0">
+<link rel="stylesheet" href="style.css?v=0.12.0">
 </head>
 <body>
 
@@ -159,13 +159,18 @@
 </section>
 
 <!-- ===== キッチン ===== -->
-<section id="kitchen" class="screen">
-  <header class="rd-head"><button class="pill gl en" id="kitBack">‹ HOME</button><div class="rd-ttl"><span class="lbl">KITCHEN</span><b>キッチン</b></div></header>
-  <div class="kt-hero" id="ktHero"></div>
-  <div class="kt-card gl" id="ktToday"></div>
-  <div class="kt-card gl" id="ktShop"></div>
-  <div class="kt-card gl" id="ktHome"></div>
-  <div class="kt-card gl" id="ktPref"></div>
+<section id="kitchen" class="screen mg fd">
+  <header class="mg-head"><button class="pill gl en" id="kitBack">‹ HOME</button><span class="mg-ttl en">FOOD</span></header>
+  <div class="mg-hero fd-hero" id="fdHero"></div>
+  <div id="fdTabs"></div>
+  <div id="fdHomeP">
+    <div class="fd-sub" id="fdSub"></div>
+    <div data-sp="today"><div class="kt-hero" id="ktHero"></div><div class="kt-card gl" id="ktToday"></div><div class="kt-card gl" id="ktShop"></div><div class="kt-card gl" id="ktPref"></div></div>
+    <div data-sp="log" id="fdLog" hidden></div>
+    <div data-sp="stock" hidden><div class="kt-card gl" id="ktHome"></div></div>
+    <div data-sp="tools" id="fdTools" hidden></div>
+  </div>
+  <div id="fdBody" hidden></div>
 </section>
 
 <section id="security" class="screen mg">
@@ -231,15 +236,16 @@
 <div class="toast" id="toast"></div>
 <div class="fx" id="fx"></div>
 
-<script src="data.js?v=0.11.1"></script>
-<script src="voices.js?v=0.11.1"></script>
-<script src="audio.js?v=0.11.1"></script>
-<script src="vault.js?v=0.11.1"></script>
-<script src="kit.js?v=0.11.1"></script>
-<script src="ledger.js?v=0.11.1"></script>
-<script src="app.js?v=0.11.1"></script>
-<script src="security.js?v=0.11.1"></script>
-<script src="service.js?v=0.11.1"></script>
-<script src="money.js?v=0.11.1"></script>
+<script src="data.js?v=0.12.0"></script>
+<script src="voices.js?v=0.12.0"></script>
+<script src="audio.js?v=0.12.0"></script>
+<script src="vault.js?v=0.12.0"></script>
+<script src="kit.js?v=0.12.0"></script>
+<script src="ledger.js?v=0.12.0"></script>
+<script src="app.js?v=0.12.0"></script>
+<script src="security.js?v=0.12.0"></script>
+<script src="service.js?v=0.12.0"></script>
+<script src="money.js?v=0.12.0"></script>
+<script src="food.js?v=0.12.0"></script>
 </body>
 </html>

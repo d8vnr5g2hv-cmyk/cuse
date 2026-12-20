@@ -1059,8 +1059,7 @@ const shopList = () => {
   return [...map.values()];
 };
 const renderKitchen = () => {
-  const d = kDay(), duty = dutyFor(), ch = CHARS[duty];
-  $('kitchen').style.setProperty('--pat', `url(${PATTERN[duty]})`);
+  const d = kDay(), duty = 'mika', ch = CHARS[duty];
   // いまどこまで進んだか：決める → 買う → 作る
   const list0 = shopList(), allMade = d.chosen.length && d.chosen.every(r => d.made.includes(r.url));
   const stage = !d.chosen.length ? 0 : allMade ? 3 : list0.some(x => !d.bought.includes(x.name)) ? 1 : 2;
@@ -1104,6 +1103,7 @@ const renderKitchen = () => {
     <form id="ktPrefF"><label class="field"><span>好きなもの</span><input name="l" value="${esc(S.kit.likes)}" placeholder="例：鶏肉、チーズ、辛いもの"></label>
     <label class="field"><span>苦手なもの（使わない）</span><input name="d" value="${esc(S.kit.dislikes)}" placeholder="例：パクチー、セロリ"></label>
     <button class="btn" style="width:100%">保存</button></form>`;
+  if (window.Food) Food.refresh();
 };
 const askRecipe = async () => {
   const d = kDay(); if (ktBusy) return;
@@ -1127,13 +1127,7 @@ $('kitchen').addEventListener('click', e => {
     const r = d.cands[+b.dataset.i], i = d.chosen.findIndex(c => c.url === r.url);
     if (i >= 0) d.chosen.splice(i, 1); else { d.chosen.push(r); if (d.chosen.length > d.meals) d.chosen.shift(); toast(`${r.name}に決めました`); }
   }
-  if (k === 'made') {
-    const r = d.chosen[+b.dataset.i]; if (!r || d.made.includes(r.url)) return;
-    d.made.push(r.url); S.kit.cooked.push({ date: today(), name: r.name, url: r.url }); S.kit.cooked = S.kit.cooked.slice(-60);
-    // 使い切れなかった材料は、ここで聞かずに「余りもの」に自分で足してもらう
-    postDiary(`今日は「${r.name}」を作った！`, 4, b);
-    petals(); toast('CuLinkに投稿しました。みんなから反応が来るよ');
-  }
+  if (k === 'made') kitMade(+b.dataset.i, b);
   if (k === 'lv') { const x = S.kit.staples.find(v => v.id === b.dataset.id); if (x) x.lv = (x.lv + 2) % 3; }
   if (k === 'delLeft') S.kit.left = S.kit.left.filter(v => v.id !== b.dataset.id);
   saveKit(); renderKitchen();
@@ -1154,7 +1148,16 @@ $('kitchen').addEventListener('submit', e => {
   if (f.id === 'ktSpent') { const v = Math.round(+String(f.v.value).replace(/[^\d]/g, '')); if (!v) return; d.spent += v; applyAction({ type: 'money_add', text: 'スーパー', amount: v, cat: '食費' }); }
   saveKit(); renderKitchen();
 });
-const openKitchen = () => { show('kitchen'); renderKitchen(); };
+// 「作った」：キッチンの記録・FOOD の作った記録・CuLink への投稿
+const kitMade = (i, el) => {
+  const d = kDay(), r = d.chosen[i]; if (!r || d.made.includes(r.url)) return;
+  d.made.push(r.url); S.kit.cooked.push({ date: today(), name: r.name, url: r.url }); S.kit.cooked = S.kit.cooked.slice(-60);
+  if (window.Food) Food.logCooked(r);
+  postDiary(`今日は「${r.name}」を作った！`, 4, el || $('kitchen'));
+  petals(); toast('CuLinkに投稿しました。みんなから反応が来るよ');
+  saveKit(); renderKitchen();
+};
+const openKitchen = () => { if (window.Food) Food.open(); else { show('kitchen'); renderKitchen(); } };
 $('kitBack').onclick = () => show('home');
 // お昼（11:30〜14:00）に1回、当番の子が今日の買い物を教えてくれる
 const lunchCheck = () => {
@@ -1399,7 +1402,7 @@ const TILES = [
   { act: 'service', ja: 'SERVICE', en: 'サービス・サブスク', wide: 1, g: ['#ffb3d1', '#c9b8ff'], svg: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M3.5 9.5h17M7.5 14h4"/><circle cx="16.5" cy="14.5" r="2"/>' },
   { act: 'security', ja: 'SECURITY', en: 'パスワード・アカウント', wide: 1, g: ['#c9b8ff', '#8fc3ff'], svg: '<path d="M12 3l7.5 2.6v5.6c0 4.9-3.3 8.1-7.5 9.8-4.2-1.7-7.5-4.9-7.5-9.8V5.6z"/><rect x="9" y="10.5" width="6" height="5" rx="1.2"/><path d="M10.3 10.5V9a1.7 1.7 0 0 1 3.4 0v1.5"/>' },
   { act: 'sched', ja: 'SCHEDULE', en: '今日のスケジュール', wide: 1, g: ['#ffcf7a', '#ff9fc6'], svg: '<rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M4 10h16M9 3v4M15 3v4M9 14.5h2M13 14.5h2"/>' },
-  { act: 'kitchen', ja: 'KITCHEN', en: 'キッチン', wide: 1, g: ['#8fdcae', '#ffd47a'], svg: '<path d="M5 11h14v4.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 15.5z"/><path d="M3 11h18M9.5 8c0-1.6 1.2-1.6 1.2-3.2M13.5 8c0-1.6 1.2-1.6 1.2-3.2"/>' },
+  { act: 'kitchen', ja: 'FOOD', en: 'ごはん・お店・好きなもの', wide: 1, g: ['#ffb8d2', '#ffe29a'], svg: '<path d="M5 11h14v4.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 15.5z"/><path d="M3 11h18M9.5 8c0-1.6 1.2-1.6 1.2-3.2M13.5 8c0-1.6 1.2-1.6 1.2-3.2"/>' },
   { act: 'diary', ja: 'CuLink', en: 'SNS・日記', g: ['#9cc0ff', '#6f8ff0'], svg: '<path d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 3v-3h-2A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z"/><path d="M12 13.6l-2.4-2.3a1.45 1.45 0 0 1 2.4-1.6 1.45 1.45 0 0 1 2.4 1.6z"/>' },
   { act: 'radio', ja: 'RADIO', en: 'シャーレラジオ', g: ['#ffb877', '#ff8fbf'], svg: '<rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M7 8.5l9.5-4.5M6.8 12.6h4M6.8 15.8h4"/><circle cx="15.6" cy="14.2" r="2.5"/>' },
   { act: 'rhythm', ja: 'RHYTHM', en: 'リズムゲーム', g: ['#ff9fd0', '#a98bff'], svg: '<path d="M9 17.5V6.2l10-2.2v11.5"/><circle cx="6.6" cy="17.6" r="2.4"/><circle cx="16.6" cy="15.6" r="2.4"/>' },
@@ -1413,7 +1416,7 @@ const tileSub = act => {
   if (act === 'money') return window.Money ? esc(Money.tileText()) : '';
   if (act === 'security') return window.Security ? esc(Security.tileText()) : '';
   if (act === 'service') return window.Service ? esc(Service.tileText()) : '';
-  if (act === 'kitchen') { const k = S.kit && S.kit.days && S.kit.days[today()]; return k && k.chosen && k.chosen.length ? `今日は${esc(k.chosen.map(x => x.name).join('・'))}` : '今日のごはんは未定'; }
+  if (act === 'kitchen') return window.Food ? esc(Food.tileText()) : '今日のごはんは未定';
   return '';
 };
 const renderTiles = () => {
@@ -1579,6 +1582,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { lu
 addEventListener('resize', renderPeek);
 // 管理画面（security.js など）から使う道具
 const lastBackupText = () => { const t = store.get('lastBackup', 0); if (!t) return 'まだ取っていません'; const d = Math.floor((Date.now() - t) / 864e5); return d ? `${d}日前` : '今日'; };
-window.CUSE = Object.freeze({ toast, show, pwAsk, bkOut, lastBackupText, moneyList: () => S.money, saveMoney: () => { save('money'); renderPeek(); }, renderStatus, guessCat });
+window.CUSE = Object.freeze({ kit: () => S.kit, kitShopList: () => shopList(), renderKitchen: () => renderKitchen(), kitMade: i => kitMade(i), toast, show, pwAsk, bkOut, lastBackupText, moneyList: () => S.money, saveMoney: () => { save('money'); renderPeek(); }, renderStatus, guessCat });
 window.__cuse = { setSnap: s => setSnap(s), show: id => show(id), S, pwAsk, UPD };
 })();

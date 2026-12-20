@@ -252,8 +252,23 @@ Backup.addProvider({
   }
 });
 
-// ---- アイコンを選ぶ（写真から／スクショからタップで切り抜く） ----
 const fileOnce = () => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => res(i.files[0] || null); i.click(); });
+// ---- 写真（FOOD など）：長い辺を maxW に縮めて webp で保存。キーは ph:xxxx ----
+const toPhoto = async (file, maxW = 720) => {
+  const bmp = await createImageBitmap(file), k = Math.min(1, maxW / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, 'image/webp', 0.82));
+};
+const purls = new Map();
+Ledger.putPhoto = async (file, maxW) => { const key = 'ph:' + uid(); await putImg(key, await toPhoto(file, maxW)); return key; };
+Ledger.delPhoto = key => { if (key) { delImg(key); const u = purls.get(key); if (u) { URL.revokeObjectURL(u); purls.delete(key); } } };
+Ledger.photoURL = async key => { if (!key) return null; if (purls.has(key)) return purls.get(key); const b = await getImg(key).catch(() => null); if (!b) return null; const u = URL.createObjectURL(b); purls.set(key, u); return u; };
+Ledger.pickPhoto = async maxW => { const f = await fileOnce(); return f ? Ledger.putPhoto(f, maxW) : null; };
+// <i data-ph="ph:xxx"> を画像に差し替える
+Ledger.hydratePhotos = root => (root || document).querySelectorAll('[data-ph]').forEach(async el => { const k = el.dataset.ph; if (!k || el.dataset.phd === k) return; const u = await Ledger.photoURL(k); if (u) { el.style.backgroundImage = `url(${u})`; el.classList.add('has'); el.dataset.phd = k; } });
+
+// ---- アイコンを選ぶ（写真から／スクショからタップで切り抜く） ----
 Ledger.pickIconPhoto = async id => { const f = await fileOnce(); if (!f) return false; await Ledger.setIcon(id, await toIcon(f)); return true; };
 // スクショ1枚で何個も：アイコンをタップ → 切り抜き → 次のサービスへ
 Ledger.iconFromShot = async (ids, onDone) => {
