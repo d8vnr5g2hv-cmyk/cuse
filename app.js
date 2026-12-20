@@ -291,7 +291,10 @@ const gasOn = () => !!S.settings.gasUrl;
 const callGas = async payload => {
   const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 45000);
   try {
-    const r = await fetch(S.settings.gasUrl, { method: 'POST', body: JSON.stringify({ ...payload, token: S.settings.token }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal, redirect: 'follow' });
+    const body = JSON.stringify({ ...payload, token: S.settings.token });
+    // 金庫（パスワード等）の中身が混ざっていたら、送らずに止める
+    if (window.Vault && Vault.leaks(body)) throw new Error('金庫の中身が含まれていたので、送信を止めました');
+    const r = await fetch(S.settings.gasUrl, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal, redirect: 'follow' });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'error');
     return j;
@@ -949,7 +952,7 @@ const openSched = async () => {
   clearInterval(scTimer); scTimer = setInterval(() => { if (!$('sched').classList.contains('on')) return clearInterval(scTimer); renderSchedHead(); const before = scShown; syncScene(); if (scShown !== before) renderSchedList(); }, 20000);
   if (!S3) {
     $('scLoad').classList.add('on'); $('scLoad').textContent = 'LOADING';
-    try { S3 = await import('./sched3d.js?v=0.7.1'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); }
+    try { S3 = await import('./sched3d.js?v=0.8.0'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); }
     catch (err) { console.error(err); $('scLoad').textContent = '3Dを読み込めませんでした'; return; }
   }
   S3.start(); scShown = null; syncScene(true);
@@ -1228,7 +1231,7 @@ const fillSelfies = async () => {
       let url = await idbGet(id);
       if (!url) {
         if ($('sched').classList.contains('on')) break;
-        if (!S3) { try { S3 = await import('./sched3d.js?v=0.7.1'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); } catch (e) { break; } }
+        if (!S3) { try { S3 = await import('./sched3d.js?v=0.8.0'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); } catch (e) { break; } }
         url = await S3.snapshot(p.selfie, p.char, (SCHED_OUTFIT[p.selfie] || {})[p.char], (parseInt(id.slice(-4), 36) % 1000) / 1000);
         if (!url) break;
         scShown = null; idbSet(id, url);
@@ -1442,9 +1445,91 @@ $('drawer').addEventListener('click', async e => {
     try { const r = await callGas({ mode: 'ping' }); $('gasState').textContent = `つながりました。今月の利用額 約${Math.round(r.usedYen || 0)}円 / 上限${r.capYen}円`; }
     catch (err) { $('gasState').textContent = 'つながりませんでした：' + (err.message || '') + '（URL・合言葉・デプロイ設定を確認）'; }
   }
-  if (act === 'clearAll') { if (confirm('すべてのデータを消しますか？')) { store.clear(); location.reload(); } }
+  if (act === 'clearAll') { if (confirm('すべてのデータを消しますか？（パスワードの金庫は残ります）')) { store.clear(); location.reload(); } }
 });
 $('ver').textContent = 'VERSION ' + CUSE_VERSION;
+
+// ===== パスワード入力ダイアログ（バックアップなどで使う） =====
+// validate(pw) が例外を投げたら、閉じずにその文を表示する
+const pwAsk = ({ lbl = 'SECURITY', ttl, msg = '', twice = false, label = 'パスワード', min = 10, validate }) => new Promise(res => {
+  const d = $('pwDlg'), i1 = $('pwIn1'), i2 = $('pwIn2'), er = $('pwErr'), ok = $('pwOk'), no = $('pwNo');
+  $('pwLbl').textContent = lbl; $('pwTtl').textContent = ttl; $('pwMsg').textContent = msg; $('pwL1').textContent = label;
+  $('pwF2').hidden = !twice; i1.value = i2.value = ''; er.textContent = ''; ok.disabled = false;
+  d.classList.add('on'); $('scrim').classList.add('on', 'top'); setTimeout(() => i1.focus(), 250);
+  const done = v => { d.classList.remove('on'); $('scrim').classList.remove('top'); if (!$('drawer').classList.contains('on')) $('scrim').classList.remove('on'); i1.value = i2.value = ''; ok.onclick = no.onclick = i1.onkeydown = i2.onkeydown = null; res(v); };
+  ok.onclick = async () => {
+    const v = i1.value; er.textContent = '';
+    if (v.length < min) { er.textContent = `${min}文字以上にしてください`; return; }
+    if (twice && v !== i2.value) { er.textContent = '2回の入力が一致しません'; return; }
+    if (validate) { ok.disabled = true; ok.textContent = '確認中…'; try { await validate(v); } catch (e) { er.textContent = e.message || 'うまくいきませんでした'; ok.disabled = false; ok.textContent = 'OK'; return; } ok.textContent = 'OK'; }
+    done(v);
+  };
+  no.onclick = () => done(null);
+  i1.onkeydown = i2.onkeydown = e => { if (e.key === 'Enter') ok.onclick(); };
+});
+
+// ===== アプリの更新（Service Worker：オフラインで動かし、更新は自分で押したときだけ） =====
+const UPD = { reg: null, ver: null, noticed: '' };
+const swVer = w => new Promise(res => { const ch = new MessageChannel(); const t = setTimeout(() => res(null), 1500); ch.port1.onmessage = e => { clearTimeout(t); res(e.data.version); }; w.postMessage({ type: 'ver' }, [ch.port2]); });
+const renderUpd = async () => {
+  const tx = $('updTx'), b = $('updBtn');
+  if (!UPD.reg) { tx.textContent = 'この環境ではオフライン機能を使えません'; b.hidden = true; return; }
+  const w = UPD.reg.waiting;
+  if (w) {
+    UPD.ver = UPD.ver || await swVer(w) || '新しい版';
+    tx.textContent = `新しい版 ${UPD.ver} があります（今は ${CUSE_VERSION}）`; b.textContent = '更新する'; b.classList.remove('ghost'); $('updRow').classList.add('has');
+    $('menuBtn').classList.add('dot');
+    if (UPD.noticed !== UPD.ver) { UPD.noticed = UPD.ver; toast(`新しい版 ${UPD.ver} があります。メニューから更新できます`); }
+  } else {
+    tx.textContent = `最新です（${CUSE_VERSION}・オフラインでも動きます）`; b.textContent = '確認'; b.classList.add('ghost'); $('updRow').classList.remove('has');
+    $('menuBtn').classList.remove('dot');
+  }
+};
+const checkUpd = async () => { if (!UPD.reg) return; try { await UPD.reg.update(); } catch (e) {} setTimeout(renderUpd, 400); };
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    UPD.reg = reg; renderUpd();
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed') { UPD.ver = null; renderUpd(); } }); });
+  }).catch(() => renderUpd());
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (UPD.applying && !reloading) { reloading = true; location.reload(); } });
+  let lastChk = 0;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastChk > 30 * 60e3) { lastChk = Date.now(); checkUpd(); } });
+} else renderUpd();
+
+// ===== 暗号化バックアップ =====
+const renderBk = () => {
+  const t = store.get('lastBackup', 0), tx = $('bkTx');
+  if (!t) { tx.textContent = 'まだ一度も取っていません'; tx.classList.add('warn'); return; }
+  const days = Math.floor((Date.now() - t) / 864e5), d = new Date(t);
+  tx.textContent = `最後 ${d.getMonth() + 1}/${d.getDate()}（${days ? days + '日前' : '今日'}）`; tx.classList.toggle('warn', days >= 30);
+};
+renderBk();
+const bkOut = async () => {
+  let file = null;
+  const pw = await pwAsk({ lbl: 'BACKUP', ttl: 'バックアップを書き出す', msg: '全部のデータをこのパスワードで暗号化して1つのファイルにします。戻すときにこのパスワードが要ります。', twice: true,
+    validate: async v => { file = await Backup.export(v); } });
+  if (!pw || !file) return;
+  try { const how = await Backup.save(file); toast(how === 'share' ? 'バックアップを保存しました' : 'バックアップをダウンロードしました'); }
+  catch (e) { toast(e.message, false); }
+  renderBk();
+};
+const bkIn = async file => {
+  let data = null;
+  const pw = await pwAsk({ lbl: 'RESTORE', ttl: 'バックアップから戻す', msg: `${file.name} を開きます。書き出したときのパスワードを入れてください。`, min: 1,
+    validate: async v => { data = await Backup.peek(file, v); } });
+  if (!pw || !data) return;
+  const d = new Date(data.at);
+  if (!confirm(`${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())} のバックアップ（版 ${data.ver || '不明'}）で、今のデータを全部置き換えます。よろしいですか？`)) return;
+  await Backup.restore(data); location.reload();
+};
+$('bkFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) bkIn(f); };
+$('drawer').addEventListener('click', e => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'upd') { if (UPD.reg?.waiting) { UPD.applying = true; UPD.reg.waiting.postMessage({ type: 'skip' }); $('updTx').textContent = '切り替えています…'; } else { $('updTx').textContent = '確認しています…'; checkUpd(); } }
+  if (act === 'bkOut') bkOut();
+  if (act === 'bkIn') $('bkFile').click();
+});
 
 // ===== サウンド設定 =====
 const syncSw = () => { $('swBgm').classList.toggle('on', Snd.cfg.bgm); $('swVoice').classList.toggle('on', Snd.cfg.voice); };
@@ -1482,5 +1567,5 @@ setInterval(renderStatus, 60000);
 setInterval(() => { if (!document.hidden) genFeed(); }, 10 * 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { lunchCheck(); bedtimeCheck(); morningCheck(); genFeed(); loadWeather(); checkReplies(); if ($('home').classList.contains('on')) { setAvatar(); renderStatus(); renderChat(); } } });
 addEventListener('resize', renderPeek);
-window.__cuse = { setSnap: s => setSnap(s), show: id => show(id), S };
+window.__cuse = { setSnap: s => setSnap(s), show: id => show(id), S, pwAsk, UPD };
 })();

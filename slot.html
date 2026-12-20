@@ -2,14 +2,14 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.open-meteo.com https://api.pwnedpasswords.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#070b1c">
 <title>シャーレスロット</title>
 <link rel="apple-touch-icon" href="icon_180.png">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/200.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/400.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/600.css">
+<link rel="stylesheet" href="fonts.css?v=0.8.0">
 <style>
 :root{--en:"Inter Tight",system-ui,sans-serif;--ja:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;--ink:#1c2340;--blue:#4fb6ff;--blue2:#2a6fe8;--pink:#ff8fc4;--gold:#e8c77a;--gold2:#b8893a;--halo:#f19ac8;--acc:#f19ac8;--sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -70,9 +70,10 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .window::before{content:"";position:absolute;inset:3px;border-radius:15px;background:#0b1130;z-index:0}
 .reel{position:relative;z-index:1;width:var(--rw);height:var(--rh);overflow:hidden;border-radius:12px;background:linear-gradient(90deg,#e9e3d6,#fffdf7 22%,#fffdf8 78%,#e6dfd0)}
 .reel::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(180deg,rgba(12,18,50,.55) 0%,rgba(12,18,50,.08) 22%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 60%,rgba(12,18,50,.08) 78%,rgba(12,18,50,.55) 100%)}
-.reel .strip{position:absolute;left:0;right:0;top:0;will-change:transform}
+.reel .strip{position:absolute;left:0;right:0;top:0;will-change:transform;background:linear-gradient(90deg,#e9e3d6,#fffdf7 22%,#fffdf8 78%,#e6dfd0)}
 .reel.blur .strip{filter:blur(1.2px)}
 .sym{height:var(--sh);display:grid;place-items:center}
+.sym .sp{display:block;width:88%;height:88%;background-size:400% 200%;background-repeat:no-repeat;mix-blend-mode:multiply}
 .sym svg,.sym img.u{width:84%;height:84%;object-fit:contain;filter:drop-shadow(0 2px 3px rgba(28,35,64,.25))}
 .glass{position:absolute;inset:6px;border-radius:12px;pointer-events:none;z-index:3;background:linear-gradient(165deg,rgba(255,255,255,.34) 0%,rgba(255,255,255,.06) 26%,rgba(255,255,255,0) 50%,rgba(255,255,255,.05) 100%)}
 .line{position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;z-index:4;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,95,174,.9) 12%,rgba(255,95,174,.9) 88%,transparent);opacity:.35}
@@ -204,6 +205,6 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 <script src="data.js?v=0.7.1"></script>
 <script src="voices.js?v=0.7.1"></script>
 <script src="audio.js?v=0.7.1"></script>
-<script src="slot.js?v=0.7.1"></script>
+<script src="slot.js?v=0.7.4"></script>
 </body>
 </html>

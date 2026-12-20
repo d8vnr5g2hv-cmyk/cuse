@@ -1,0 +1,6 @@
+/* Inter Tight（英数字）— 外部CDNを使わず、アプリと一緒に置く */
+@font-face{font-family:"Inter Tight";font-style:normal;font-weight:200;font-display:swap;src:url(it_200.woff2) format("woff2")}
+@font-face{font-family:"Inter Tight";font-style:normal;font-weight:300;font-display:swap;src:url(it_300.woff2) format("woff2")}
+@font-face{font-family:"Inter Tight";font-style:normal;font-weight:400;font-display:swap;src:url(it_400.woff2) format("woff2")}
+@font-face{font-family:"Inter Tight";font-style:normal;font-weight:500;font-display:swap;src:url(it_500.woff2) format("woff2")}
+@font-face{font-family:"Inter Tight";font-style:normal;font-weight:600;font-display:swap;src:url(it_600.woff2) format("woff2")}

@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-iK9MBe3RFGOAoYegPuDJBXQHbzkEitzUe5fIou3T1kw='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.open-meteo.com https://api.pwnedpasswords.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -11,12 +13,10 @@
 <title>cuse</title>
 <link rel="apple-touch-icon" href="icon_180.png">
 <link rel="icon" type="image/png" href="icon_192.png">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"./three.module.js","three/addons/loaders/GLTFLoader.js":"./GLTFLoader.js","three/addons/controls/OrbitControls.js":"./OrbitControls.js","three/addons/utils/SkeletonUtils.js":"./SkeletonUtils.js"}}</script>
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/200.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/400.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter-tight@5/600.css">
-<link rel="stylesheet" href="style.css?v=0.7.1">
+<link rel="stylesheet" href="fonts.css?v=0.8.0">
+<link rel="stylesheet" href="style.css?v=0.8.0">
 </head>
 <body>
 
@@ -180,6 +180,10 @@
   <div class="lbl en" style="margin-top:16px">SOUND</div>
   <div class="srow"><span>BGM</span><button class="sw" id="swBgm"></button></div>
   <div class="srow"><span>ボイス</span><button class="sw" id="swVoice"></button></div>
+  <div class="lbl en" style="margin-top:16px">APP &amp; DATA</div>
+  <div class="srow upd" id="updRow"><span><b>アプリの更新</b><small id="updTx">確認しています…</small></span><button class="btn ghost" data-act="upd" id="updBtn">確認</button></div>
+  <div class="srow"><span><b>バックアップ</b><small id="bkTx">まだ一度も取っていません</small></span><span class="bk2"><button class="btn ghost" data-act="bkOut">書き出す</button><button class="btn ghost" data-act="bkIn">戻す</button></span></div>
+  <input type="file" accept="application/json,.json" id="bkFile" hidden>
   <details class="settings">
     <summary><span class="lbl en">SETTINGS</span><span class="gasstate" id="gasState"></span></summary>
     <label class="field"><span>GASのURL</span><input id="gasUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
@@ -193,12 +197,20 @@
   <p class="ver en" id="ver"></p>
 </aside>
 
+<div class="pwdlg gl" id="pwDlg" role="dialog" aria-modal="true" aria-labelledby="pwTtl">
+  <span class="lbl en" id="pwLbl">BACKUP</span><b id="pwTtl">パスワード</b><p id="pwMsg"></p>
+  <label class="field"><span id="pwL1">パスワード</span><input id="pwIn1" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+  <label class="field" id="pwF2"><span>もう一度</span><input id="pwIn2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+  <p class="pwerr" id="pwErr" role="alert"></p>
+  <div class="row2"><button class="btn ghost" id="pwNo">やめる</button><button class="btn" id="pwOk">OK</button></div>
+</div>
 <div class="toast" id="toast"></div>
 <div class="fx" id="fx"></div>
 
-<script src="data.js?v=0.7.1"></script>
-<script src="voices.js?v=0.7.1"></script>
-<script src="audio.js?v=0.7.1"></script>
-<script src="app.js?v=0.7.1"></script>
+<script src="data.js?v=0.8.0"></script>
+<script src="voices.js?v=0.8.0"></script>
+<script src="audio.js?v=0.8.0"></script>
+<script src="vault.js?v=0.8.0"></script>
+<script src="app.js?v=0.8.0"></script>
 </body>
 </html>
