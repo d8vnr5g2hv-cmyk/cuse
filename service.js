@@ -98,13 +98,20 @@ const row = s => {
   const tag = d != null && d >= 0 && d <= 3 ? `<em class="sv-tag p">${d ? `あと${d}日` : '今日更新'}</em>` : rv ? '<em class="sv-tag y">見直し</em>' : (lastAns(s) || s.freq) === 'high' ? '<em class="sv-tag g">よく使う</em>' : '';
   return `<button class="sv-row${rv ? ' rv' : ''}" data-va="open" data-id="${s.id}">${Ledger.iconHTML(s, 44)}<span class="t"><b>${esc(s.name)}${s.hasLogin ? '<i class="sv-key" aria-label="パスワード登録あり"></i>' : ''}</b><small>${sub}</small></span>${tag}</button>`;
 };
-const groups = list => Ledger.CATS.map(c => { const l = list.filter(s => s.cat === c.k); if (!l.length) return ''; const sum = l.reduce((a, s) => a + Ledger.monthly(s), 0);
-  return `<div class="sv-gh"><span class="sv-gi" style="background:${c.bg}">${Ledger.catIcon(c.k, 15)}</span><b>${c.label}</b>${sum ? `<small>月 ${yen(sum)}</small>` : ''}</div>${l.map(row).join('')}`; }).join('');
-
+// カテゴリごとに開閉（閉じていても中のアイコンを小さく見せる）。開け閉めは覚えておく
+const OKEY = 'cuse.v1.svcOpen';
+const opened = () => { try { return JSON.parse(localStorage.getItem(OKEY) || '{}'); } catch (e) { return {}; } };
+const isOpen = (t, c, n) => { const o = opened()[t + ':' + c]; return o == null ? n <= 3 : o; };
+const groups = list => Ledger.CATS.map(c => { const l = list.filter(s => s.cat === c.k); if (!l.length) return ''; const sum = l.reduce((a, s) => a + Ledger.monthly(s), 0), op = isOpen(tab, c.k, l.length);
+  const rv = l.filter(isReview).length;
+  return `<div class="sv-grp${op ? ' open' : ''}" data-cat="${c.k}">
+    <button class="sv-gh" data-va="grp" data-cat="${c.k}" aria-expanded="${op}"><span class="sv-gi" style="background:${c.bg}">${Ledger.catIcon(c.k, 15)}</span><b>${c.label}</b><em>${l.length}</em>${sum ? `<small>月 ${yen(sum)}</small>` : ''}${rv ? '<i class="sv-gr">見直し</i>' : ''}
+      <span class="sv-gp">${op ? '' : l.slice(0, 5).map(s => Ledger.iconHTML(s, 22)).join('') + (l.length > 5 ? `<u>+${l.length - 5}</u>` : '')}</span><i class="sv-gc" aria-hidden="true"></i></button>
+    <div class="sv-gb">${op ? l.map(row).join('') : ''}</div></div>`; }).join('');
 const body = (anim = false) => {
   const host = $('svBody');
   if (tab === 'stock') host.innerHTML = stockHTML();
-  else { const l = Ledger.active().filter(s => s.kind === tab); host.innerHTML = `<div class="sx-card sv-list">${l.length ? groups(l) : `<p class="sx-empty">${label(KINDS, tab)}のサービスはまだありません</p>`}</div><button class="sv-add" data-va="add">＋ サービスを追加</button>`; }
+  else { const l = Ledger.active().filter(s => s.kind === tab); host.innerHTML = `${l.length > 3 ? `<div class="sv-tools"><span>${l.length}件</span><button data-va="grpAll" data-v="1">すべて開く</button><button data-va="grpAll" data-v="0">すべて閉じる</button></div>` : ''}<div class="sx-card sv-list">${l.length ? groups(l) : `<p class="sx-empty">${label(KINDS, tab)}のサービスはまだありません</p>`}</div><button class="sv-add" data-va="add">＋ サービスを追加</button>`; }
   host.querySelectorAll('.sx-card').forEach((c, i) => { if (anim && !Kit.RM()) c.style.animationDelay = i * 60 + 'ms'; c.classList.add('in'); });
   Ledger.hydrate(host);
   if (tab === 'stock') wireStack();
@@ -192,6 +199,16 @@ const readSheet = () => {
 const act = async (k, b) => {
   const id = b.dataset.id;
   if (k === 'open') openSvc(id);
+  if (k === 'grp') {
+    const o = opened(), key = tab + ':' + b.dataset.cat, g = b.closest('.sv-grp'), l = Ledger.active().filter(s => s.kind === tab && s.cat === b.dataset.cat);
+    const op = !g.classList.contains('open'); o[key] = op; localStorage.setItem(OKEY, JSON.stringify(o));
+    g.classList.toggle('open', op); b.setAttribute('aria-expanded', op);
+    b.querySelector('.sv-gp').innerHTML = op ? '' : l.slice(0, 5).map(s => Ledger.iconHTML(s, 22)).join('') + (l.length > 5 ? `<u>+${l.length - 5}</u>` : '');
+    const gb = g.querySelector('.sv-gb'); gb.innerHTML = op ? l.map(row).join('') : '';
+    if (op && !Kit.RM()) gb.querySelectorAll('.sv-row').forEach((r, i) => { r.style.animationDelay = i * 30 + 'ms'; r.classList.add('drop'); });
+    Ledger.hydrate(g);
+  }
+  if (k === 'grpAll') { const o = opened(); Ledger.CATS.forEach(c => { o[tab + ':' + c.k] = b.dataset.v === '1'; }); localStorage.setItem(OKEY, JSON.stringify(o)); body(); }
   if (k === 'add') { const s = await Ledger.pick({ title: 'サービスを追加' }); if (s) { render(); openSvc(s.id); } }
   if (k === 'early') { early = true; $('svBody').querySelector('.sv-wait').outerHTML = stackHTML(pending(stockMonth())); wireStack(); Ledger.hydrate($('svBody')); }
   if (k === 'save') { const p = readSheet(); if (!p.name) { toast('名前を入れてください', false); return; } Ledger.update(id, p); closeSheet(); render(); Kit.success('保存しました'); }

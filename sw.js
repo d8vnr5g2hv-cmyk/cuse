@@ -4,7 +4,7 @@
 //   （GitHub に変なものが置かれても、自分が押すまで読み込まれない）
 // ・画像・音・3Dモデルは版をまたいで使い回す（取り直しは設定から）
 // ・GAS・天気・漏洩チェックなど外への通信はキャッシュしない（外部のスクリプトは1つも使わない）
-const VERSION = '0.11.0';
+const VERSION = '0.11.1';
 const CORE = 'cuse-core-' + VERSION;
 const MEDIA = 'cuse-media';
 const CORE_FILES = [
