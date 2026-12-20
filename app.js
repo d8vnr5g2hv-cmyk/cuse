@@ -45,6 +45,7 @@ const roomState = id => {
   const st = (S.rooms[id] ||= { outfit: 0, pins: CHARS[id].pins.slice() });
   if (!st.m4) { st.m4 = 1; CHARS[id].pins.forEach(k => { if (!st.pins.includes(k)) st.pins.push(k); }); } // v0.4：給料の使い道などの新しい機能を追加
   if (!st.m7) { st.m7 = 1; if (!st.pins.includes('weather')) st.pins.unshift('weather'); }                   // v0.7：天気カード
+  if (!st.m11) { st.m11 = 1; st.pins = st.pins.filter(k => k !== 'plan' && k !== 'money'); if (id === 'yuuka' && st.pins.length < 3) ['events', 'todo', 'record'].forEach(k => { if (!st.pins.includes(k)) st.pins.push(k); }); } // v0.11：お金は MONEY へ
   return st;
 };
 
@@ -264,7 +265,7 @@ const applyAction = a => {
   }
   if (a.type === 'money_add' && a.amount > 0) {
     const cat = MONEY_CATS.includes(a.cat) ? a.cat : guessCat(a.text || '');
-    S.money.push({ id, date: a.date || today(), amount: Math.round(a.amount), cat, text: a.text || cat, at: Date.now() }); save('money');
+    S.money.push({ id, date: a.date || today(), amount: Math.round(a.amount), cat, text: a.text || cat, at: Date.now(), acct: window.Money ? Money.defAcct() : undefined }); save('money');
     undoMap.set(id, () => { S.money = S.money.filter(x => x.id !== id); save('money'); });
     setTimeout(scoldCheck, 600);
     return { id, k: 'MONEY', label: `${a.text || cat} ${yen(a.amount)}（${cat}）` };
@@ -329,8 +330,8 @@ const renderStatus = () => {
   const d = new Date(), t = today();
   const evN = S.events.filter(e => e.date === t).length;
   const w = S.weather && S.weather.date === t ? `<span class="sep"></span><button class="w" data-wx>${wxIcon(S.weather.code, 'xs')}${Math.round(S.weather.max)}°<i>/</i>${Math.round(S.weather.min)}°</button>` : '';
-  const pc = planCalc();
-  $('status').innerHTML = `<span class="d">${d.getMonth() + 1}/${d.getDate()} ${['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()]}</span>${w}<span class="sep"></span><span class="duty">当番 <b>${CHARS[dutyFor()].name}</b></span>${pc.set ? `<span class="sep"></span><span class="yen">今日 <b class="${pc.todayLeft < 0 ? 'neg' : ''}">${yen(pc.todayLeft)}</b></span>` : ''}`;
+  const mb = window.Money && Money.statusText();
+  $('status').innerHTML = `<span class="d">${d.getMonth() + 1}/${d.getDate()} ${['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()]}</span>${w}<span class="sep"></span><span class="duty">当番 <b>${CHARS[dutyFor()].name}</b></span>${mb ? `<span class="sep"></span><button class="yen" data-money>${mb.label} <b class="${mb.neg ? 'neg' : ''}">${mb.value}</b></button>` : ''}`;
 };
 
 // 話し相手の切り替え
@@ -590,7 +591,7 @@ const planCalc = key => {
   const payTotal = pays.reduce((s, x) => s + x.amount, 0);
   const wants = P.wants.slice().sort((a, b) => (b.must - a.must) || (a.date || '9').localeCompare(b.date || '9'));
   const reserve = wants.filter(w => w.must).reduce((s, w) => s + w.amount, 0);
-  const daily = S.money.filter(x => !x.wid && x.date >= start && x.date < endD);
+  const daily = S.money.filter(x => !x.wid && !x.fx && x.date >= start && x.date < endD);
   const adj = isNow && P.adj && P.adj.at >= parseYmd(start).getTime() ? P.adj : null;
   const anchor = adj ? ymd(new Date(adj.at)) : start;
   const spentOn = d => daily.filter(x => x.date === d && (!adj || d !== anchor || (x.at || 0) >= adj.at)).reduce((s, x) => s + x.amount, 0);
@@ -1167,7 +1168,7 @@ const lunchCheck = () => {
 };
 
 $('schedBack').onclick = () => show('home');
-$('status').addEventListener('click', e => { if (e.target.closest('[data-sched]')) openSched(); if (e.target.closest('[data-wx]')) openWx(); });
+$('status').addEventListener('click', e => { if (e.target.closest('[data-sched]')) openSched(); if (e.target.closest('[data-wx]')) openWx(); if (e.target.closest('[data-money]')) Money.open(); });
 $('wxClose').onclick = closeWx;
 // 寝る時間を過ぎても開いていたら、当番の子に言われる（1晩に1回）
 const bedtimeCheck = () => {
@@ -1394,6 +1395,7 @@ $('scrim').onclick = () => { drawer(false); closeWx(); };
 $('roomlist').innerHTML = CHAR_ORDER.map(id => `<button data-room="${id}"><img src="${avatarSrc(id)}" alt=""><span>${CHARS[id].name}</span></button>`).join('');
 // ===== メニューのタイル（アイコンは自分の画像に差し替えできる） =====
 const TILES = [
+  { act: 'money', ja: 'MONEY', en: 'お金・家計簿', wide: 1, g: ['#ffe29a', '#ffb3c8'], svg: '<rect x="3" y="6" width="18" height="13" rx="3.5"/><path d="M3 10.5h18"/><circle cx="16" cy="14.8" r="1.6"/><path d="M6.5 15h4"/>' },
   { act: 'service', ja: 'SERVICE', en: 'サービス・サブスク', wide: 1, g: ['#ffb3d1', '#c9b8ff'], svg: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M3.5 9.5h17M7.5 14h4"/><circle cx="16.5" cy="14.5" r="2"/>' },
   { act: 'security', ja: 'SECURITY', en: 'パスワード・アカウント', wide: 1, g: ['#c9b8ff', '#8fc3ff'], svg: '<path d="M12 3l7.5 2.6v5.6c0 4.9-3.3 8.1-7.5 9.8-4.2-1.7-7.5-4.9-7.5-9.8V5.6z"/><rect x="9" y="10.5" width="6" height="5" rx="1.2"/><path d="M10.3 10.5V9a1.7 1.7 0 0 1 3.4 0v1.5"/>' },
   { act: 'sched', ja: 'SCHEDULE', en: '今日のスケジュール', wide: 1, g: ['#ffcf7a', '#ff9fc6'], svg: '<rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M4 10h16M9 3v4M15 3v4M9 14.5h2M13 14.5h2"/>' },
@@ -1408,6 +1410,7 @@ const tileIcon = t => S.icons[t.act] ? `<i class="pi img" style="background-imag
   : `<i class="pi" style="--g1:${t.g[0]};--g2:${t.g[1]}"><svg viewBox="0 0 24 24">${t.svg}</svg></i>`;
 const tileSub = act => {
   if (act === 'sched') { const c = curBlock(); const L = c.cur ? c.cur.m + c.cur.min - c.mins : 0; return c.cur ? `いま ${esc(c.cur.name)} ・ あと${L >= 90 ? Math.round(L / 60) + '時間' : L + '分'}` : c.next ? `つぎ ${fmtM(c.next.m % 1440)} ${esc(c.next.name)}` : 'きょうの予定はおしまい'; }
+  if (act === 'money') return window.Money ? esc(Money.tileText()) : '';
   if (act === 'security') return window.Security ? esc(Security.tileText()) : '';
   if (act === 'service') return window.Service ? esc(Service.tileText()) : '';
   if (act === 'kitchen') { const k = S.kit && S.kit.days && S.kit.days[today()]; return k && k.chosen && k.chosen.length ? `今日は${esc(k.chosen.map(x => x.name).join('・'))}` : '今日のごはんは未定'; }
@@ -1442,6 +1445,7 @@ $('drawer').addEventListener('click', async e => {
   if (act === 'slot') { drawer(false); location.href = 'slot.html'; }
   if (act === 'radio') { drawer(false); openRadio(); }
   if (act === 'kitchen') { drawer(false); openKitchen(); }
+  if (act === 'money') { drawer(false); Money.open(); }
   if (act === 'security') { drawer(false); Security.open(); }
   if (act === 'service') { drawer(false); Service.open(); }
   if (act === 'saveGas') { S.settings.gasUrl = $('gasUrl').value.trim(); S.settings.token = $('gasToken').value.trim(); save('settings'); $('gasState').textContent = gasOn() ? '保存しました（Claude連携：オン）' : '保存しました（簡易モード）'; }
@@ -1575,6 +1579,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { lu
 addEventListener('resize', renderPeek);
 // 管理画面（security.js など）から使う道具
 const lastBackupText = () => { const t = store.get('lastBackup', 0); if (!t) return 'まだ取っていません'; const d = Math.floor((Date.now() - t) / 864e5); return d ? `${d}日前` : '今日'; };
-window.CUSE = Object.freeze({ toast, show, pwAsk, bkOut, lastBackupText });
+window.CUSE = Object.freeze({ toast, show, pwAsk, bkOut, lastBackupText, moneyList: () => S.money, saveMoney: () => { save('money'); renderPeek(); }, renderStatus, guessCat });
 window.__cuse = { setSnap: s => setSnap(s), show: id => show(id), S, pwAsk, UPD };
 })();

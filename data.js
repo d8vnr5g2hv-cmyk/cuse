@@ -1,5 +1,5 @@
 // cuse — キャラ・部屋・機能の定義
-const CUSE_VERSION = '0.10.0';
+const CUSE_VERSION = '0.11.0';
 
 // 天気（大阪・北浜あたり）
 const WEATHER_POS = { lat: 34.69, lon: 135.51 };
@@ -149,7 +149,7 @@ const CHARS = {
     lobbies: [
       { src: 'lobby_yuuka_1.mp4', poster: 'lobby_yuuka_1.jpg', label: 'OFFICE', zone: [0.25, 0.15, 0.96, 0.86] },
     ],
-    pins: ['plan', 'money'],
+    pins: ['events', 'todo', 'record', 'diary'],
     persona: `【性格】ミレニアム・セミナーの会計。数学が得意で、予算や数字にはとことんきびしい。生真面目で、トラブルの後始末や出費にいつも頭を抱えている。困ったときや考えをまとめたいときは計算（そろばん）で落ち着く。きびしいのは相手のことを考えているからで、根は世話焼き。
 【先生との距離感】先生にはしっかり者として接し、無駄づかいやだらしなさを叱るが、本当は放っておけなくて世話を焼きたい。褒められると照れて、ついそっけなく返す。
 【口調】一人称「私」。先生のことは「先生」。しっかりしたタメ口と丁寧語の混ざった話し方で「先生！」「〜でしょ」「〜なんだから」「〜してください」。照れると「べ、別に」「……ほんとですから」。
@@ -178,8 +178,6 @@ const WIDGETS = {
   record: { en: 'RECORD', ja: '記録' },
   todo:   { en: 'TODO',   ja: 'やること' },
   events: { en: 'EVENTS', ja: '予定' },
-  plan:   { en: 'PAYDAY', ja: '給料の使い道', only: 'yuuka' },
-  money:  { en: 'MONEY',  ja: '家計簿', only: 'yuuka' },
   diary:  { en: 'DIARY',  ja: '日記' },
 };
 
