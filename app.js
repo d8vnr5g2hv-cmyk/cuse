@@ -1394,6 +1394,7 @@ $('scrim').onclick = () => { drawer(false); closeWx(); };
 $('roomlist').innerHTML = CHAR_ORDER.map(id => `<button data-room="${id}"><img src="${avatarSrc(id)}" alt=""><span>${CHARS[id].name}</span></button>`).join('');
 // ===== メニューのタイル（アイコンは自分の画像に差し替えできる） =====
 const TILES = [
+  { act: 'security', ja: 'SECURITY', en: 'パスワード・アカウント', wide: 1, g: ['#c9b8ff', '#8fc3ff'], svg: '<path d="M12 3l7.5 2.6v5.6c0 4.9-3.3 8.1-7.5 9.8-4.2-1.7-7.5-4.9-7.5-9.8V5.6z"/><rect x="9" y="10.5" width="6" height="5" rx="1.2"/><path d="M10.3 10.5V9a1.7 1.7 0 0 1 3.4 0v1.5"/>' },
   { act: 'sched', ja: 'SCHEDULE', en: '今日のスケジュール', wide: 1, g: ['#ffcf7a', '#ff9fc6'], svg: '<rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M4 10h16M9 3v4M15 3v4M9 14.5h2M13 14.5h2"/>' },
   { act: 'kitchen', ja: 'KITCHEN', en: 'キッチン', wide: 1, g: ['#8fdcae', '#ffd47a'], svg: '<path d="M5 11h14v4.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 15.5z"/><path d="M3 11h18M9.5 8c0-1.6 1.2-1.6 1.2-3.2M13.5 8c0-1.6 1.2-1.6 1.2-3.2"/>' },
   { act: 'diary', ja: 'CuLink', en: 'SNS・日記', g: ['#9cc0ff', '#6f8ff0'], svg: '<path d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 3v-3h-2A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z"/><path d="M12 13.6l-2.4-2.3a1.45 1.45 0 0 1 2.4-1.6 1.45 1.45 0 0 1 2.4 1.6z"/>' },
@@ -1406,6 +1407,7 @@ const tileIcon = t => S.icons[t.act] ? `<i class="pi img" style="background-imag
   : `<i class="pi" style="--g1:${t.g[0]};--g2:${t.g[1]}"><svg viewBox="0 0 24 24">${t.svg}</svg></i>`;
 const tileSub = act => {
   if (act === 'sched') { const c = curBlock(); const L = c.cur ? c.cur.m + c.cur.min - c.mins : 0; return c.cur ? `いま ${esc(c.cur.name)} ・ あと${L >= 90 ? Math.round(L / 60) + '時間' : L + '分'}` : c.next ? `つぎ ${fmtM(c.next.m % 1440)} ${esc(c.next.name)}` : 'きょうの予定はおしまい'; }
+  if (act === 'security') return window.Security ? esc(Security.tileText()) : '';
   if (act === 'kitchen') { const k = S.kit && S.kit.days && S.kit.days[today()]; return k && k.chosen && k.chosen.length ? `今日は ${esc(k.chosen.map(x => x.name).join('・'))}` : '今日のごはんはまだ決めていません'; }
   return '';
 };
@@ -1438,6 +1440,7 @@ $('drawer').addEventListener('click', async e => {
   if (act === 'slot') { drawer(false); location.href = 'slot.html'; }
   if (act === 'radio') { drawer(false); openRadio(); }
   if (act === 'kitchen') { drawer(false); openKitchen(); }
+  if (act === 'security') { drawer(false); Security.open(); }
   if (act === 'saveGas') { S.settings.gasUrl = $('gasUrl').value.trim(); S.settings.token = $('gasToken').value.trim(); save('settings'); $('gasState').textContent = gasOn() ? '保存しました（Claude連携：オン）' : '保存しました（簡易モード）'; }
   if (act === 'testGas') {
     S.settings.gasUrl = $('gasUrl').value.trim(); S.settings.token = $('gasToken').value.trim(); save('settings');
@@ -1567,5 +1570,8 @@ setInterval(renderStatus, 60000);
 setInterval(() => { if (!document.hidden) genFeed(); }, 10 * 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { lunchCheck(); bedtimeCheck(); morningCheck(); genFeed(); loadWeather(); checkReplies(); if ($('home').classList.contains('on')) { setAvatar(); renderStatus(); renderChat(); } } });
 addEventListener('resize', renderPeek);
+// 管理画面（security.js など）から使う道具
+const lastBackupText = () => { const t = store.get('lastBackup', 0); if (!t) return 'まだ取っていません'; const d = Math.floor((Date.now() - t) / 864e5); return d ? `${d}日前` : '今日'; };
+window.CUSE = Object.freeze({ toast, show, pwAsk, bkOut, lastBackupText });
 window.__cuse = { setSnap: s => setSnap(s), show: id => show(id), S, pwAsk, UPD };
 })();

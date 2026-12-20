@@ -31,14 +31,14 @@ const open = async (key, box, aad) => new Uint8Array(await C.decrypt({ name: 'AE
 const AAD_WRAP = enc.encode('cuse.vault.dek.v1'), AAD_DATA = enc.encode('cuse.vault.data.v1');
 
 // ---- 状態（クロージャの中だけ） ----
-let dekRaw = null, dek = null, plain = null, idleT = 0;
+let dekRaw = null, dek = null, plain = null, idleT = 0, lastT = 0;
 const lockFns = new Set();
 const EMPTY = () => ({ v: 1, items: [], codes: [], emails: [] });
 
 const setDek = async raw => { dekRaw = raw; dek = await C.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); };
 const loadData = async () => { const box = readJ(DATA); plain = box ? JSON.parse(dec.decode(await open(dek, box, AAD_DATA))) : EMPTY(); };
 const saveData = async () => { writeJ(DATA, await seal(dek, enc.encode(JSON.stringify(plain)), AAD_DATA)); };
-const touch = () => { clearTimeout(idleT); if (dek) idleT = setTimeout(() => lock('idle'), IDLE_MS); };
+const touch = () => { clearTimeout(idleT); lastT = Date.now(); if (dek) idleT = setTimeout(() => lock('idle'), IDLE_MS); };
 const lock = (why = 'manual') => {
   clearTimeout(idleT);
   if (dekRaw) dekRaw.fill(0);
@@ -77,6 +77,7 @@ const Vault = {
   onLock: f => { lockFns.add(f); return () => lockFns.delete(f); },
   lock: () => lock('manual'),
   touch,
+  idleLeft: () => dek ? Math.max(0, IDLE_MS - (Date.now() - lastT)) : 0,
 
   async setup(pw) {
     if (readJ(META)) throw new Error('金庫はもう作られています');

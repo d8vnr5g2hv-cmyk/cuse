@@ -15,8 +15,8 @@
 <link rel="icon" type="image/png" href="icon_192.png">
 <script type="importmap">{"imports":{"three":"./three.module.js","three/addons/loaders/GLTFLoader.js":"./GLTFLoader.js","three/addons/controls/OrbitControls.js":"./OrbitControls.js","three/addons/utils/SkeletonUtils.js":"./SkeletonUtils.js"}}</script>
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="fonts.css?v=0.8.0">
-<link rel="stylesheet" href="style.css?v=0.8.0">
+<link rel="stylesheet" href="fonts.css?v=0.9.0">
+<link rel="stylesheet" href="style.css?v=0.9.0">
 </head>
 <body>
 
@@ -168,6 +168,14 @@
   <div class="kt-card gl" id="ktPref"></div>
 </section>
 
+<section id="security" class="screen mg">
+  <header class="mg-head"><button class="pill gl en" id="secBack">‹ HOME</button><span class="mg-ttl en">SECURITY</span>
+    <button class="mg-pill" id="secPill" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span id="secPillT">自動ロック</span></button></header>
+  <div class="mg-hero sec-hero" id="sxHero"></div>
+  <div id="sxTabs" hidden></div>
+  <div id="sxBody"></div>
+</section>
+
 <!-- ===== メニュー ===== -->
 <div class="scrim" id="scrim"></div>
 <div class="wxsheet gl" id="wxSheet"><div class="wxs-h"><div><span class="lbl en">WEATHER</span><b>大阪の天気</b></div><button class="round sm" id="wxClose" aria-label="閉じる">×</button></div><div id="wxBody"></div></div>
@@ -207,10 +215,12 @@
 <div class="toast" id="toast"></div>
 <div class="fx" id="fx"></div>
 
-<script src="data.js?v=0.8.0"></script>
-<script src="voices.js?v=0.8.0"></script>
-<script src="audio.js?v=0.8.0"></script>
-<script src="vault.js?v=0.8.0"></script>
-<script src="app.js?v=0.8.0"></script>
+<script src="data.js?v=0.9.0"></script>
+<script src="voices.js?v=0.9.0"></script>
+<script src="audio.js?v=0.9.0"></script>
+<script src="vault.js?v=0.9.0"></script>
+<script src="kit.js?v=0.9.0"></script>
+<script src="app.js?v=0.9.0"></script>
+<script src="security.js?v=0.9.0"></script>
 </body>
 </html>
