@@ -101,9 +101,36 @@ const TABS = [
   { k: 'check', label: '点検', color: '#2f8a58', svg: '<svg width="56" height="58" viewBox="0 0 72 76" aria-hidden="true"><path d="M36 6l26 9v20c0 17-12 28-26 34C22 63 10 52 10 35V15z" fill="#e6f6ec" stroke="#2f8a58" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 37l8 8 16-16" fill="none" stroke="#2f8a58" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
 ];
 
+// ---- 台帳との同期 ----
+// ・台帳につながっていない項目（前の版で入れたもの）は、名前から台帳に入れてつなぐ
+// ・台帳で名前を変えたら、こちらの表示名もそろえる
+// ・台帳の「パスワード登録あり」の印を合わせる（中身は渡さない）
+const syncLedger = async () => {
+  if (Vault.state() !== 'open') return false;
+  const d = V(); let changed = false;
+  if (d.items.some(x => !x.sid || (Ledger.get(x.sid) && Ledger.get(x.sid).name !== x.name) || !Ledger.get(x.sid))) {
+    await Vault.write(dd => dd.items.forEach(x => {
+      if (!x.sid || !Ledger.get(x.sid)) x.sid = Ledger.ensure(x.name || 'サービス').id;
+      const l = Ledger.get(x.sid); if (l && l.name !== x.name) x.name = l.name;
+    }));
+    changed = true;
+  }
+  const has = new Set(V().items.map(x => x.sid));
+  Ledger.all().forEach(l => { if (!!l.hasLogin !== has.has(l.id)) Ledger.update(l.id, { hasLogin: has.has(l.id) }); });
+  return changed;
+};
+let pendingSid = null;
+const runPending = () => {
+  if (!pendingSid || Vault.state() !== 'open') return;
+  const sid = pendingSid; pendingSid = null;
+  const x = V().items.find(i => i.sid === sid);
+  setTimeout(() => x ? openEdit(x.id) : openEdit(null, { sid }), 300);
+};
+
 // ---- 画面全体 ----
 const render = (enter = false) => {
   const st = Vault.state();
+  if (st === 'open' && !render._sync) { render._sync = true; syncLedger().then(ch => { render._sync = false; if (ch) render(); }).catch(() => { render._sync = false; }); }
   $('secPill').hidden = st !== 'open';
   if (st !== 'open') { closeSheet(); renderClosed(st, enter); return; }
   const d = V(), a = analyze(d); saveSummary(a);
@@ -164,9 +191,10 @@ const renderBody = (anim = false) => {
   host.innerHTML = tab === 'pw' ? bodyPw(d, a) : tab === 'tfa' ? bodyTfa(d, a) : tab === 'mail' ? bodyMail(d, a) : bodyCheck(d, a);
   if (anim && !Kit.RM()) host.querySelectorAll('.sx-card').forEach((c, i) => { c.style.animationDelay = (i * 60) + 'ms'; c.classList.add('in'); });
   else host.querySelectorAll('.sx-card').forEach(c => c.classList.add('in'));
+  Ledger.hydrate(host);
 };
 
-const ico = x => { const m = mono(x.name); return `<i class="sv-ic" style="background:${m.color}">${esc(m.ch)}</i>`; };
+const ico = x => { const s = x.sid && Ledger.get(x.sid); if (s) return Ledger.iconHTML(s, 40); const m = mono(x.name); return `<i class="sv-ic" style="background:${m.color}">${esc(m.ch)}</i>`; };
 const badges = f => [f.leak && '<em class="bd p">漏洩</em>', f.reuse && '<em class="bd y">使い回し</em>', f.tfa && '<em class="bd b">2段階なし</em>', f.weak && '<em class="bd y">短い</em>', f.old && '<em class="bd v">古い</em>'].filter(Boolean).join('');
 
 const bodyPw = (d, a) => {
@@ -248,15 +276,15 @@ const bodyCheck = (d, a) => {
 
 // ---- 編集シート ----
 const closeSheet = () => { if (curSheet) { const s = curSheet; curSheet = null; s.close(); } };
-const openEdit = (id, { focusPw = false } = {}) => {
-  const d = V(), x = id ? d.items.find(i => i.id === id) : { id: uid(), name: '', url: '', user: '', pw: '', tfa: 'none', important: false, note: '', codes: [], used: [] };
+const openEdit = (id, { focusPw = false, sid = null } = {}) => {
+  const d = V(), l0 = sid && Ledger.get(sid), x = id ? d.items.find(i => i.id === id) : { id: uid(), sid, name: l0 ? l0.name : '', url: l0 ? l0.url : '', user: '', pw: '', tfa: 'none', important: false, note: '', codes: [], used: [] };
   if (!x) return;
   const isNew = !id;
   const emails = [...new Set([...d.emails.map(e => e.addr), ...d.items.map(i => i.user).filter(u => u && u.includes('@'))])];
   closeSheet();
   curSheet = Kit.sheet(`
-    <div class="es-h"><span class="lbl en">${isNew ? 'NEW' : 'EDIT'}</span><b>${isNew ? 'サービスを追加' : esc(x.name)}</b></div>
-    <label class="field"><span>サービス名</span><input id="esName" value="${esc(x.name)}" placeholder="例：Amazon" autocomplete="off"></label>
+    <div class="es-h"><span class="lbl en">${isNew ? 'NEW' : 'EDIT'}</span><b>${isNew ? 'パスワードを登録' : 'パスワードを編集'}</b></div>
+    <button class="es-svc" id="esSvc">${ico(x)}<span><b id="esName">${esc(x.name) || 'サービスを選ぶ'}</b><small>サービスを変える</small></span><i class="chev"></i></button>
     <label class="field"><span>ログインID・メール</span><input id="esUser" value="${esc(x.user)}" list="esMails" autocomplete="off" autocapitalize="off" spellcheck="false"><datalist id="esMails">${emails.map(m => `<option value="${esc(m)}">`).join('')}</datalist></label>
     <div class="field"><span>パスワード</span>
       <div class="es-pw"><input id="esPw" type="password" value="${esc(x.pw)}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn ghost sm" id="esShow">表示</button></div>
@@ -272,6 +300,10 @@ const openEdit = (id, { focusPw = false } = {}) => {
     <div class="row2 es-act">${isNew ? '' : '<button class="btn ghost" id="esDel">削除</button>'}<button class="btn" id="esSave">保存</button></div>
     ${x.url ? `<a class="es-open" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">ログインページを開く ›</a>` : ''}`, { onClose: () => { curSheet = null; } });
   const S = curSheet.el, q = s => S.querySelector(s);
+  Ledger.hydrate(S);
+  let curSid = x.sid || null;
+  const pickSvc = async () => { const keep = curSheet; curSheet = null; keep.el.style.visibility = 'hidden'; const l = await Ledger.pick({ title: 'どのサービスのパスワード？' }); keep.el.style.visibility = ''; curSheet = keep; if (!l) return; curSid = l.id; q('#esSvc').outerHTML = `<button class="es-svc" id="esSvc">${Ledger.iconHTML(l, 40)}<span><b id="esName">${esc(l.name)}</b><small>サービスを変える</small></span><i class="chev"></i></button>`; Ledger.hydrate(S); q('#esSvc').onclick = pickSvc; if (!q('#esUrl').value && l.url) q('#esUrl').value = l.url; };
+  q('#esSvc').onclick = pickSvc;
   let pwChanged = false, imp = !!x.important, leak = !!x.leaked, pwned = x.pwned;
   q('#esPw').addEventListener('input', () => { pwChanged = true; leak = false; q('#esLeak').classList.remove('on'); pwned = undefined; q('#esPmsg').textContent = ''; });
   q('#esShow').onclick = () => { const i = q('#esPw'); i.type = i.type === 'password' ? 'text' : 'password'; q('#esShow').textContent = i.type === 'password' ? '表示' : '隠す'; };
@@ -281,14 +313,15 @@ const openEdit = (id, { focusPw = false } = {}) => {
   q('#esTfa').onclick = e => { const b = e.target.closest('button'); if (!b) return; q('#esTfa').querySelectorAll('button').forEach(z => z.classList.toggle('on', z === b)); };
   q('#esImp').onclick = () => { imp = !imp; q('#esImp').classList.toggle('on', imp); };
   q('#esLeak').onclick = () => { leak = !leak; q('#esLeak').classList.toggle('on', leak); };
-  if (q('#esDel')) q('#esDel').onclick = async () => { if (!confirm(`${x.name} を削除しますか？`)) return; await Vault.write(dd => { dd.items = dd.items.filter(i => i.id !== x.id); }); closeSheet(); render(); toast('削除しました'); };
+  if (q('#esDel')) q('#esDel').onclick = async () => { if (!confirm(`${x.name} を削除しますか？`)) return; await Vault.write(dd => { dd.items = dd.items.filter(i => i.id !== x.id); }); closeSheet(); await syncLedger(); render(); toast('削除しました'); };
   q('#esSave').onclick = async () => {
-    const name = q('#esName').value.trim(); if (!name) { q('#esName').focus(); toast('サービス名を入れてください', false); return; }
+    const lg = curSid && Ledger.get(curSid); if (!lg) { toast('サービスを選んでください', false); q('#esSvc').click(); return; }
+    const name = lg.name;
     const pw = q('#esPw').value, codes = q('#esCodes').value.split('\n').map(s => s.trim()).filter(Boolean);
-    const next = { ...x, name, user: q('#esUser').value.trim(), pw, url: q('#esUrl').value.trim(), tfa: q('#esTfa .on')?.dataset.v || 'none', important: imp, leaked: leak, note: q('#esNote').value, codes, used: (x.used || []).filter(c => codes.includes(c)), pwned };
+    const next = { ...x, sid: lg.id, name, user: q('#esUser').value.trim(), pw, url: q('#esUrl').value.trim(), tfa: q('#esTfa .on')?.dataset.v || 'none', important: imp, leaked: leak, note: q('#esNote').value, codes, used: (x.used || []).filter(c => codes.includes(c)), pwned };
     if (pwChanged || isNew) next.pwAt = pw ? Date.now() : null;
     await Vault.write(dd => { const i = dd.items.findIndex(z => z.id === x.id); if (i >= 0) dd.items[i] = next; else dd.items.push(next); });
-    closeSheet(); render(); Kit.success(isNew ? '追加しました' : '保存しました');
+    closeSheet(); await syncLedger(); render(); Kit.success(isNew ? '追加しました' : '保存しました');
     if (!isNew && pwChanged && pw) say(LINE.changed, true);
     // 変えたパスワード（新しく入れたもの）は、裏で漏洩チェックしておく
     if (pw && (pwChanged || isNew) && pwned === undefined && navigator.onLine) {
@@ -364,9 +397,9 @@ const act = async (k, b) => {
       if (Vault.pkSupported() && confirm('Face ID でも開けるようにしますか？（あとからでも設定できます）')) { try { await Vault.addPasskey(); toast('Face ID で開けるようにしました'); } catch (e) { toast(e.message, false); } }
       render(true);
     }
-    if (k === 'unlockPw') { const pw = await C().pwAsk({ lbl: 'VAULT', ttl: '金庫を開ける', msg: Vault.waitMs() ? `入力ミスが続いたので、${Math.ceil(Vault.waitMs() / 1000)}秒待ってください` : 'マスターパスワードを入れてください。', min: 1, validate: v => Vault.unlockPw(v) }); if (pw) render(); }
-    if (k === 'unlockPk') { await Vault.unlockPasskey(); render(); }
-    if (k === 'add') openEdit(null);
+    if (k === 'unlockPw') { const pw = await C().pwAsk({ lbl: 'VAULT', ttl: '金庫を開ける', msg: Vault.waitMs() ? `入力ミスが続いたので、${Math.ceil(Vault.waitMs() / 1000)}秒待ってください` : 'マスターパスワードを入れてください。', min: 1, validate: v => Vault.unlockPw(v) }); if (pw) { render(); runPending(); } }
+    if (k === 'unlockPk') { await Vault.unlockPasskey(); render(); runPending(); }
+    if (k === 'add') { const l = await Ledger.pick({ title: 'どのサービスのパスワード？' }); if (l) { const have = V().items.find(i => i.sid === l.id); openEdit(have ? have.id : null, { sid: l.id }); } }
     if (k === 'edit') openEdit(b.dataset.id);
     if (k === 'change') openEdit(b.dataset.id, { focusPw: true });
     if (k === 'gen') openGen();
@@ -452,9 +485,11 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 // メニューのタイルに出すひとこと（秘密は使わない）
 const tileText = () => {
   const st = Vault.state(), s = summary();
-  if (st === 'none') return 'パスワードの金庫をまだ作っていません';
-  const lock = st === 'open' ? '開いています' : 'ロック中';
-  return s ? `${s.issues ? `要対応 ${s.issues}件` : '問題なし'} ・ ${lock}` : lock;
+  if (st === 'none') return '金庫はまだありません';
+  const lock = st === 'open' ? '解錠中' : 'ロック中';
+  return s ? `${s.issues ? `要対応${s.issues}件` : '問題なし'}・${lock}` : lock;
 };
-window.Security = Object.freeze({ open, tileText });
+// SERVICE から：そのサービスのパスワードを開く（閉じていれば開けたあとに）
+const openFor = sid => { pendingSid = sid; open(); runPending(); };
+window.Security = Object.freeze({ open, openFor, tileText });
 })();

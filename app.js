@@ -1394,6 +1394,7 @@ $('scrim').onclick = () => { drawer(false); closeWx(); };
 $('roomlist').innerHTML = CHAR_ORDER.map(id => `<button data-room="${id}"><img src="${avatarSrc(id)}" alt=""><span>${CHARS[id].name}</span></button>`).join('');
 // ===== メニューのタイル（アイコンは自分の画像に差し替えできる） =====
 const TILES = [
+  { act: 'service', ja: 'SERVICE', en: 'サービス・サブスク', wide: 1, g: ['#ffb3d1', '#c9b8ff'], svg: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M3.5 9.5h17M7.5 14h4"/><circle cx="16.5" cy="14.5" r="2"/>' },
   { act: 'security', ja: 'SECURITY', en: 'パスワード・アカウント', wide: 1, g: ['#c9b8ff', '#8fc3ff'], svg: '<path d="M12 3l7.5 2.6v5.6c0 4.9-3.3 8.1-7.5 9.8-4.2-1.7-7.5-4.9-7.5-9.8V5.6z"/><rect x="9" y="10.5" width="6" height="5" rx="1.2"/><path d="M10.3 10.5V9a1.7 1.7 0 0 1 3.4 0v1.5"/>' },
   { act: 'sched', ja: 'SCHEDULE', en: '今日のスケジュール', wide: 1, g: ['#ffcf7a', '#ff9fc6'], svg: '<rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M4 10h16M9 3v4M15 3v4M9 14.5h2M13 14.5h2"/>' },
   { act: 'kitchen', ja: 'KITCHEN', en: 'キッチン', wide: 1, g: ['#8fdcae', '#ffd47a'], svg: '<path d="M5 11h14v4.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 15.5z"/><path d="M3 11h18M9.5 8c0-1.6 1.2-1.6 1.2-3.2M13.5 8c0-1.6 1.2-1.6 1.2-3.2"/>' },
@@ -1408,7 +1409,8 @@ const tileIcon = t => S.icons[t.act] ? `<i class="pi img" style="background-imag
 const tileSub = act => {
   if (act === 'sched') { const c = curBlock(); const L = c.cur ? c.cur.m + c.cur.min - c.mins : 0; return c.cur ? `いま ${esc(c.cur.name)} ・ あと${L >= 90 ? Math.round(L / 60) + '時間' : L + '分'}` : c.next ? `つぎ ${fmtM(c.next.m % 1440)} ${esc(c.next.name)}` : 'きょうの予定はおしまい'; }
   if (act === 'security') return window.Security ? esc(Security.tileText()) : '';
-  if (act === 'kitchen') { const k = S.kit && S.kit.days && S.kit.days[today()]; return k && k.chosen && k.chosen.length ? `今日は ${esc(k.chosen.map(x => x.name).join('・'))}` : '今日のごはんはまだ決めていません'; }
+  if (act === 'service') return window.Service ? esc(Service.tileText()) : '';
+  if (act === 'kitchen') { const k = S.kit && S.kit.days && S.kit.days[today()]; return k && k.chosen && k.chosen.length ? `今日は${esc(k.chosen.map(x => x.name).join('・'))}` : '今日のごはんは未定'; }
   return '';
 };
 const renderTiles = () => {
@@ -1441,6 +1443,7 @@ $('drawer').addEventListener('click', async e => {
   if (act === 'radio') { drawer(false); openRadio(); }
   if (act === 'kitchen') { drawer(false); openKitchen(); }
   if (act === 'security') { drawer(false); Security.open(); }
+  if (act === 'service') { drawer(false); Service.open(); }
   if (act === 'saveGas') { S.settings.gasUrl = $('gasUrl').value.trim(); S.settings.token = $('gasToken').value.trim(); save('settings'); $('gasState').textContent = gasOn() ? '保存しました（Claude連携：オン）' : '保存しました（簡易モード）'; }
   if (act === 'testGas') {
     S.settings.gasUrl = $('gasUrl').value.trim(); S.settings.token = $('gasToken').value.trim(); save('settings');

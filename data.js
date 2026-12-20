@@ -1,5 +1,5 @@
 // cuse — キャラ・部屋・機能の定義
-const CUSE_VERSION = '0.9.0';
+const CUSE_VERSION = '0.10.0';
 
 // 天気（大阪・北浜あたり）
 const WEATHER_POS = { lat: 34.69, lon: 135.51 };
