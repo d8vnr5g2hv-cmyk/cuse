@@ -19,6 +19,8 @@ const P = {
   G: [6.06, 6.04, 6.04, 6.04, 6.02, 5.80],
 };
 const SMALL = { C: 36.0, R: 7.3, B: 1092, P: 1092 };
+// ボーナスは本物のジャグラーの2倍当たりやすくしている（設定ごとの差はそのまま）
+const BOOST = 2;
 const PAY = { G: 8, C: 2, B: 14, P: 10, BIG: 240, REG: 96 };
 const SET_W = [30, 20, 20, 15, 10, 5];               // ランダムのときの設定の出やすさ（％）
 const randSet = () => { let r = Math.random() * 100; for (let i = 0; i < 6; i++) { if ((r -= SET_W[i]) < 0) return i + 1; } return 1; };
@@ -46,6 +48,13 @@ const N = 21, SPEED = 24;                             // 1秒に回るコマ数
 const KEYOF = { '7': '7', BAR: 'bar', G: 'hoshino', C: 'mika', R: 'yuuka', B: 'hina', P: 'miyako' };
 // 自分で作った図柄の画像（slot_sym_〇〇.png）があればそれを使う。なければSVGの図柄
 const USER = {};
+// 図柄は1枚の画像（slot_syms.png）にまとめてもOK：横4×縦2のマスに
+// 上段「7・BAR・ホシノ・ミカ」、下段「ユウカ・ヒナ・ミヤコ・（空き）」の順で並べる
+const SPRITE_POS = { '7': [0, 0], bar: [1, 0], hoshino: [2, 0], mika: [3, 0], yuuka: [0, 1], hina: [1, 1], miyako: [2, 1] };
+let SPRITE = null;
+// 図柄の画像は読み込みに時間がかかることがあるので、待ち時間は決めず、届いた時点で差し替える
+const probeSprite = () => new Promise(res => { const im = new Image(); im.onload = () => { SPRITE = im.src; if (reels.every(r => !r.spinning)) { buildStrips(); layout(); } else pendingRebuild = true; res(true); }; im.onerror = () => res(false); im.src = 'slot_syms.png?v=2'; });
+let pendingRebuild = false;
 const probe = k => new Promise(res => { const im = new Image(); const t = setTimeout(() => res(false), 1500); im.onload = () => { clearTimeout(t); USER[k] = im.src; res(true); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = `slot_sym_${k}.png`; });
 document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute"><defs>
   <linearGradient id="g7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc2df"/><stop offset=".42" stop-color="#ff4fa3"/><stop offset=".72" stop-color="#8a63ff"/><stop offset="1" stop-color="#2a6fe8"/></linearGradient>
@@ -57,6 +66,7 @@ document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style=
 const SEVEN = '<path d="M20 15h62v13L52 88H31l29-58H20z"/>';
 const symSVG = s => {
   const k = KEYOF[s]; if (USER[k]) return `<img class="u" src="${USER[k]}" alt="">`;
+  if (SPRITE) { const [c, r] = SPRITE_POS[k]; return `<i class="sp" style="background-image:url(${SPRITE});background-position:${c * 100 / 3}% ${r * 100}%"></i>`; }
   if (s === '7') return `<svg viewBox="0 0 100 100"><g stroke-linejoin="round">${SEVEN.replace('<path', '<path fill="none" stroke="#1c2340" stroke-width="13"')}${SEVEN.replace('<path', '<path fill="none" stroke="url(#gGold)" stroke-width="7"')}${SEVEN.replace('<path', '<path fill="url(#g7)"')}</g><path d="M25 19h52v5H28z" fill="#fff" opacity=".55"/><path d="M83 10l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff"/></svg>`;
   if (s === 'BAR') return `<svg viewBox="0 0 100 100"><rect x="8" y="30" width="84" height="40" rx="9" fill="url(#gGold)"/><rect x="12" y="34" width="76" height="32" rx="6" fill="url(#gNavy)"/><rect x="15" y="37" width="70" height="26" rx="4" fill="none" stroke="#e8c77a" stroke-width="1.2" opacity=".7"/><text x="50" y="58.5" text-anchor="middle" font-family="Inter Tight,system-ui,sans-serif" font-weight="700" font-size="21" letter-spacing="3" fill="#fff">BAR</text><rect x="14" y="36" width="72" height="9" rx="4" fill="url(#gGloss)" opacity=".35"/></svg>`;
   const c = CHARS[k];   // キャラの図柄：金の縁取りのメダル
@@ -149,7 +159,7 @@ const draw1 = (n) => Math.random() < 1 / n;
 const lottery = () => {
   const s = setting() - 1;
   if (!bonus) {
-    const r = Math.random(), pb = 1 / P.BIG[s], pr = 1 / P.REG[s];
+    const r = Math.random(), pb = BOOST / P.BIG[s], pr = BOOST / P.REG[s];
     if (r < pb) return { b: 'BIG' };
     if (r < pb + pr) return { b: 'REG' };
   }
@@ -278,7 +288,7 @@ const frame = (now) => {
     // 目標のコマまで回してから止める（最大4コマのすべり）
     let dist = mod(mod(r.pos) - r.target); if (dist > N - 0.5) dist = 0;
     const step = SPEED * dt;
-    if (dist <= step) { r.pos = r.target; r.spinning = false; r.el.classList.remove('blur'); draw(r); r.el.animate([{ transform: 'translateY(4px)' }, { transform: 'translateY(0)' }], { duration: 120 }); onReelStopped(); }
+    if (dist <= step) { r.pos = r.target; r.spinning = false; r.el.classList.remove('blur'); draw(r); r.el.animate([{ transform: 'translateY(4px)' }, { transform: 'translateY(0)' }], { duration: 120 }); onReelStopped(); if (pendingRebuild && reels.every(q => !q.spinning)) { pendingRebuild = false; buildStrips(); layout(); } }
     else { r.pos -= step; draw(r); }
   }
   requestAnimationFrame(frame);
@@ -289,7 +299,7 @@ $('go').onclick = startGame;
 $('bet').onclick = startGame;
 document.querySelectorAll('.stop').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); stopReel(+b.dataset.r); }));
 addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') startGame(); if ('jkl'.includes(e.key)) stopReel('jkl'.indexOf(e.key)); });
-$('back').onclick = () => { location.href = 'index.html'; };
+$('back').onclick = () => { location.href = 'index.html#game'; };
 if ($('setBtn')) $('setBtn').title = '台の設定';
 const renderSets = () => {
   $('sets').innerHTML = ['random', 1, 2, 3, 4, 5, 6].map(v => `<button data-s="${v}" class="${st.mode === v ? 'on' : ''}">${v === 'random' ? 'ランダム' : '設定' + v}</button>`).join('');
@@ -300,7 +310,8 @@ $('closeSet').onclick = () => $('sheet').classList.remove('on');
 $('sets').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; st.mode = b.dataset.s === 'random' ? 'random' : +b.dataset.s; if (st.mode !== 'random') st.past = st.past || []; save(); renderSets(); };
 document.addEventListener('pointerdown', () => { Snd.unlock(); Snd.playBgm(BGM.home, 1.5); }, { once: true });
 
-Promise.all(Object.values(KEYOF).map(probe)).then(() => { buildStrips(); layout(); });
+Promise.all(Object.values(KEYOF).map(probe)).then(ok => { if (ok.some(Boolean)) { buildStrips(); layout(); } });
+probeSprite();
 buildStrips(); layout(); renderCounter(); lampOn(lit); say(lit ? LINES.lamp[DUTYC] : LINES.idle[DUTYC]);
 requestAnimationFrame(frame);
 window.__slot = { st, setting, reels, lampOn, enterBonus };

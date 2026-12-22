@@ -1401,12 +1401,10 @@ const TILES = [
   { act: 'money', ja: 'MONEY', en: 'お金・家計簿', wide: 1, g: ['#ffe29a', '#ffb3c8'], svg: '<rect x="3" y="6" width="18" height="13" rx="3.5"/><path d="M3 10.5h18"/><circle cx="16" cy="14.8" r="1.6"/><path d="M6.5 15h4"/>' },
   { act: 'service', ja: 'SERVICE', en: 'サービス・サブスク', wide: 1, g: ['#ffb3d1', '#c9b8ff'], svg: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M3.5 9.5h17M7.5 14h4"/><circle cx="16.5" cy="14.5" r="2"/>' },
   { act: 'security', ja: 'SECURITY', en: 'パスワード・アカウント', wide: 1, g: ['#c9b8ff', '#8fc3ff'], svg: '<path d="M12 3l7.5 2.6v5.6c0 4.9-3.3 8.1-7.5 9.8-4.2-1.7-7.5-4.9-7.5-9.8V5.6z"/><rect x="9" y="10.5" width="6" height="5" rx="1.2"/><path d="M10.3 10.5V9a1.7 1.7 0 0 1 3.4 0v1.5"/>' },
-  { act: 'sched', ja: 'SCHEDULE', en: '今日のスケジュール', wide: 1, g: ['#ffcf7a', '#ff9fc6'], svg: '<rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M4 10h16M9 3v4M15 3v4M9 14.5h2M13 14.5h2"/>' },
   { act: 'kitchen', ja: 'FOOD', en: 'ごはん・お店・好きなもの', wide: 1, g: ['#ffb8d2', '#ffe29a'], svg: '<path d="M5 11h14v4.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 15.5z"/><path d="M3 11h18M9.5 8c0-1.6 1.2-1.6 1.2-3.2M13.5 8c0-1.6 1.2-1.6 1.2-3.2"/>' },
+  { act: 'game', ja: 'GAME', en: 'スロット・リズム', wide: 1, g: ['#9ec8ff', '#b79bff'], svg: '<rect x="3.5" y="8" width="17" height="9" rx="4.5"/><path d="M8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01"/>' },
   { act: 'diary', ja: 'CuLink', en: 'SNS・日記', g: ['#9cc0ff', '#6f8ff0'], svg: '<path d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 3v-3h-2A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z"/><path d="M12 13.6l-2.4-2.3a1.45 1.45 0 0 1 2.4-1.6 1.45 1.45 0 0 1 2.4 1.6z"/>' },
   { act: 'radio', ja: 'RADIO', en: 'シャーレラジオ', g: ['#ffb877', '#ff8fbf'], svg: '<rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M7 8.5l9.5-4.5M6.8 12.6h4M6.8 15.8h4"/><circle cx="15.6" cy="14.2" r="2.5"/>' },
-  { act: 'rhythm', ja: 'RHYTHM', en: 'リズムゲーム', g: ['#ff9fd0', '#a98bff'], svg: '<path d="M9 17.5V6.2l10-2.2v11.5"/><circle cx="6.6" cy="17.6" r="2.4"/><circle cx="16.6" cy="15.6" r="2.4"/>' },
-  { act: 'slot', ja: 'SLOT', en: 'シャーレスロット', g: ['#5fb2ff', '#7b62ff'], svg: '<rect x="3" y="6" width="14.5" height="14" rx="3"/><path d="M7.2 10v6M10.25 10v6M13.3 10v6"/><path d="M17.5 11.5h2.6V6.8"/><circle cx="20.1" cy="5.2" r="1.4"/>' },
 ];
 S.icons = store.get('icons', {});
 const tileIcon = t => S.icons[t.act] ? `<i class="pi img" style="background-image:url(${S.icons[t.act]})"></i>`
@@ -1417,6 +1415,7 @@ const tileSub = act => {
   if (act === 'security') return window.Security ? esc(Security.tileText()) : '';
   if (act === 'service') return window.Service ? esc(Service.tileText()) : '';
   if (act === 'kitchen') return window.Food ? esc(Food.tileText()) : '今日のごはんは未定';
+  if (act === 'game') return window.Game ? esc(Game.tileText()) : '';
   return '';
 };
 const renderTiles = () => {
@@ -1448,6 +1447,7 @@ $('drawer').addEventListener('click', async e => {
   if (act === 'slot') { drawer(false); location.href = 'slot.html'; }
   if (act === 'radio') { drawer(false); openRadio(); }
   if (act === 'kitchen') { drawer(false); openKitchen(); }
+  if (act === 'game') { drawer(false); Game.open(); }
   if (act === 'money') { drawer(false); Money.open(); }
   if (act === 'security') { drawer(false); Security.open(); }
   if (act === 'service') { drawer(false); Service.open(); }
@@ -1564,6 +1564,14 @@ setInterval(() => { if ($('diary').classList.contains('on')) renderDiary(); }, 3
     $('splash').classList.add('go'); setTimeout(() => { $('splash').style.display = 'none'; }, 800);
     setAccent(homeChar);
   };
+  // ゲームから戻ってきたときは、スプラッシュを出さずに GAME を開く
+  if (location.hash === '#game') {
+    history.replaceState(null, '', location.pathname);
+    $('splash').style.display = 'none'; setAccent(homeChar);
+    document.addEventListener('pointerdown', () => Snd.unlock(), { once: true, capture: true });
+    document.addEventListener('DOMContentLoaded', () => window.Game && Game.open());
+    return;
+  }
   $('splash').addEventListener('click', go, { once: true });
 })();
 

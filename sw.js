@@ -4,17 +4,17 @@
 //   （GitHub に変なものが置かれても、自分が押すまで読み込まれない）
 // ・画像・音・3Dモデルは版をまたいで使い回す（取り直しは設定から）
 // ・GAS・天気・漏洩チェックなど外への通信はキャッシュしない（外部のスクリプトは1つも使わない）
-const VERSION = '0.12.0';
+const VERSION = '0.13.0';
 const CORE = 'cuse-core-' + VERSION;
 const MEDIA = 'cuse-media';
 const CORE_FILES = [
   './', 'index.html', 'slot.html', 'rhythm.html',
-  'style.css', 'app.js', 'data.js', 'voices.js', 'audio.js', 'vault.js', 'kit.js', 'ledger.js', 'security.js', 'service.js', 'money.js', 'food.js', 'slot.js', 'rhythm.js',
+  'style.css', 'app.js', 'data.js', 'voices.js', 'audio.js', 'vault.js', 'kit.js', 'ledger.js', 'security.js', 'service.js', 'money.js', 'food.js', 'game.js', 'slot.js', 'rhythm.js',
   'sched3d.js', 'ba-puppet.js', 'mx-shaders.js', 'rhythm_mika.json', 'manifest.json', 'fonts.css',
   'it_200.woff2', 'it_300.woff2', 'it_400.woff2', 'it_500.woff2', 'it_600.woff2',
   'icon_180.png', 'icon_192.png', 'icon_512.png', 'slot_syms.png',
   'face_hina.png', 'face_hoshino.png', 'face_mari.png', 'face_mika.png', 'face_miyako.png', 'face_yuuka.png',
-  'pat_blue.jpg', 'pat_hoshino.jpg', 'pat_mika.jpg', 'chibi_hina.webp', 'chibi_hoshino.webp', 'chibi_yuuka.webp', 'chibi_mika.webp',
+  'pat_blue.jpg', 'pat_hoshino.jpg', 'pat_mika.jpg', 'chibi_hina.webp', 'chibi_hoshino.webp', 'chibi_yuuka.webp', 'chibi_mika.webp', 'chibi_miyako.webp',
   'three.module.js', 'three.core.js', 'GLTFLoader.js', 'BufferGeometryUtils.js', 'OrbitControls.js', 'SkeletonUtils.js'
 ];
 

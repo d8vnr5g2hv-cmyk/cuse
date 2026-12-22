@@ -436,7 +436,7 @@ const finish = () => {
 $('start').onclick = start; $('retry').onclick = start; $('pRetry').onclick = start;
 $('toMenu').onclick = quitToMenu; $('pQuit').onclick = quitToMenu;
 $('resume').onclick = resume; $('pauseBtn').onclick = pause;
-$('back').onclick = () => { location.href = 'index.html'; };
+$('back').onclick = () => { location.href = 'index.html#game'; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 // ===== 読み込み =====
