@@ -1508,6 +1508,10 @@ const renderUpd = async () => {
     tx.textContent = `新しい版 ${UPD.ver} があります（今は ${CUSE_VERSION}）`; b.textContent = '更新する'; b.classList.remove('ghost'); $('updRow').classList.add('has');
     $('menuBtn').classList.add('dot');
     if (UPD.noticed !== UPD.ver) { UPD.noticed = UPD.ver; toast(`新しい版 ${UPD.ver} があります。メニューから更新できます`); }
+  } else if (UPD.reg.installing && navigator.serviceWorker.controller) {
+    tx.textContent = '新しい版を取り込んでいます…（1〜2分かかることがあります）'; b.textContent = '確認'; b.classList.add('ghost');
+  } else if (UPD.failed) {
+    tx.textContent = '新しい版を取り込めませんでした。通信か、GitHubに入れたファイルの不足が考えられます'; b.textContent = 'もう一度'; b.classList.add('ghost');
   } else {
     tx.textContent = `最新です（${CUSE_VERSION}・オフラインでも動きます）`; b.textContent = '確認'; b.classList.add('ghost'); $('updRow').classList.remove('has');
     $('menuBtn').classList.remove('dot');
@@ -1517,7 +1521,7 @@ const checkUpd = async () => { if (!UPD.reg) return; try { await UPD.reg.update(
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     UPD.reg = reg; renderUpd();
-    reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed') { UPD.ver = null; renderUpd(); } }); });
+    reg.addEventListener('updatefound', () => { const w = reg.installing; UPD.failed = false; renderUpd(); w && w.addEventListener('statechange', () => { if (w.state === 'installed') { UPD.ver = null; renderUpd(); } if (w.state === 'redundant' && !UPD.reg.waiting && !UPD.applying) { UPD.failed = true; renderUpd(); } }); });
   }).catch(() => renderUpd());
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (UPD.applying && !reloading) { reloading = true; location.reload(); } });
