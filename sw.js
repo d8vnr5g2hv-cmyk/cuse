@@ -4,18 +4,24 @@
 //   （GitHub に変なものが置かれても、自分が押すまで読み込まれない）
 // ・画像・音・3Dモデルは版をまたいで使い回す（取り直しは設定から）
 // ・GAS・天気・漏洩チェックなど外への通信はキャッシュしない（外部のスクリプトは1つも使わない）
-const VERSION = '0.13.0';
+const VERSION = '0.15.1';
 const CORE = 'cuse-core-' + VERSION;
 const MEDIA = 'cuse-media';
 const CORE_FILES = [
   './', 'index.html', 'slot.html', 'rhythm.html',
-  'style.css', 'app.js', 'data.js', 'voices.js', 'audio.js', 'vault.js', 'kit.js', 'ledger.js', 'security.js', 'service.js', 'money.js', 'food.js', 'game.js', 'slot.js', 'rhythm.js',
+  'style.css', 'app.js', 'data.js', 'voices.js', 'audio.js', 'vault.js', 'kit.js', 'ledger.js', 'security.js', 'service.js', 'money.js', 'food.js', 'game.js', 'aquarium.html', 'aquarium.js', 'aquarium-boot.js', 'aq_plate.webp', 'aq_char.webp', 'aq_eyes.webp', 'aq_map.png', 'aq_wt.png', 'slot.js', 'rhythm.js',
   'sched3d.js', 'ba-puppet.js', 'mx-shaders.js', 'rhythm_mika.json', 'manifest.json', 'fonts.css',
   'it_200.woff2', 'it_300.woff2', 'it_400.woff2', 'it_500.woff2', 'it_600.woff2',
   'icon_180.png', 'icon_192.png', 'icon_512.png', 'slot_syms.png',
   'face_hina.png', 'face_hoshino.png', 'face_mari.png', 'face_mika.png', 'face_miyako.png', 'face_yuuka.png',
   'pat_blue.jpg', 'pat_hoshino.jpg', 'pat_mika.jpg', 'chibi_hina.webp', 'chibi_hoshino.webp', 'chibi_yuuka.webp', 'chibi_mika.webp', 'chibi_miyako.webp',
+  'st3d.js', 'st3d.css', 'st_body.js', 'st_hair.js', 'st_data.js', 'st_flyer.js', 'st_room.js', 'st_sky.js', 'st_town.js', 'st_beach.js', 'st_wear.js', 'st_thumbs.webp', 'st_walk_day.webp', 'st_walk_dusk.webp', 'st_walk_night.webp',
   'three.module.js', 'three.core.js', 'GLTFLoader.js', 'BufferGeometryUtils.js', 'OrbitControls.js', 'SkeletonUtils.js'
+];
+
+// 3Dのモデルは大きいので、版が変わっても取り直さない（まだ無いものだけ取る）
+const HEAVY = [
+  'st_mika.glb', 'st_hoshino.glb', 'st_hoshino_bt.glb', 'st_hina.glb', 'st_hina_dr.glb', 'st_mari.glb', 'st_mari_idol.glb', 'st_mari_sp.glb', 'st_miyako.glb', 'st_yuuka.glb', 'st_yuuka_sp.glb'
 ];
 
 self.addEventListener('install', e => {
@@ -27,6 +33,8 @@ self.addEventListener('install', e => {
       if (!r.ok) throw new Error('取得できませんでした: ' + f);
       await c.put(f, r);
     }));
+    const md = await caches.open(MEDIA);
+    await Promise.allSettled(HEAVY.map(async f => { if (await md.match(f)) return; const r = await fetch(new Request(f, { cache: 'reload' })); if (r.ok) await md.put(f, r); }));
     // 初めて入れたときだけ、すぐ有効にする
     if (!self.registration.active) await self.skipWaiting();
   })());

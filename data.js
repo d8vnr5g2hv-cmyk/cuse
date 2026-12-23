@@ -1,5 +1,5 @@
 // cuse — キャラ・部屋・機能の定義
-const CUSE_VERSION = '0.13.0';
+const CUSE_VERSION = '0.15.1';
 
 // 天気（大阪・北浜あたり）
 const WEATHER_POS = { lat: 34.69, lon: 135.51 };
@@ -41,7 +41,7 @@ const CHARS = {
     name: 'ホシノ', en: 'HOSHINO', room: 'ホシノの部屋', accent: '#f2a0c4', accent2: '#7fd3d8',
     lobbies: [
       { src: 'lobby_hoshino_1.mp4', poster: 'lobby_hoshino_1.jpg', label: 'BEACH', zone: [0.05, 0.18, 0.78, 0.56] },
-      { src: 'lobby_hoshino_2.mp4', poster: 'lobby_hoshino_2.jpg', label: 'AQUARIUM', zone: [0.25, 0.22, 0.78, 0.95] },
+      { src: 'lobby_hoshino_2.mp4', poster: 'lobby_hoshino_2.jpg', label: 'AQUARIUM', zone: [0.25, 0.22, 0.78, 0.95], live: 'aquarium.html' },
     ],
     pins: ['events', 'todo', 'record', 'diary'],
     persona: `【性格】のんびり屋で昼寝とサボりが大好き。自分のことを「おじさん」と呼ぶ。ゆるくて脱力しているが、根は責任感が強く、大事な人を守るためなら本気を出す。昔はとても厳しい性格だったが、今はあえてゆるく生きている。人の疲れや無理には敏感。

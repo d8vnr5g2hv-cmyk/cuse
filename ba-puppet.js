@@ -1,7 +1,8 @@
 // ba-puppet.js — 3Dモデルの読み込み・見た目・再生（ba-motion-swap の app.js から抜き出して複数体対応にしたもの）
 // 元コード: https://github.com/kotonbu/ba-motion-swap (MIT License, (c) 2026 Koto) / シェーダー: mx-shaders.js 同梱
 import * as THREE from "three";
-import { mxSharedUniforms, updateMxLightDirection, classifyMxPart, createMxMaterial, createMxOutlineMaterial, isSharedMxTexture } from "./mx-shaders.js";
+import { mxSharedUniforms, updateMxLightDirection, classifyMxPart, createMxMaterial, createMxOutlineMaterial, isSharedMxTexture, readHead } from "./mx-shaders.js";
+import { roundOff } from "./st_hair.js";
 
 const $ = () => ({ value:"all", checked:true });   // 元アプリの設定UIの代わり（小物すべて表示・輪郭線あり）
 let model = null, swap = null, action = null;     // 元コードの「今扱っている1体」。stepPuppet のたびに差し替える
@@ -103,6 +104,8 @@ function makePuppet(gltf, entry) {
     if (acc === o) p.accessories.push(o); // a whole mesh of equipment
     else if (acc) { meshes.push(acc); p.accessories.push(acc); }
   }
+  p.head = readHead(meshes);
+  if (p.head) for (const o of meshes) { const k = classifyMxPart(o, o.material, MOUTH.test(o.name), underHalo(o)); if (k === "hair" || k === "face" || k === "body") roundOff(o, k); }
   for (const o of meshes) {
     o.castShadow = true;
     o.frustumCulled = false;
@@ -120,7 +123,7 @@ function makePuppet(gltf, entry) {
     o.userData.origMat = src;
     o.userData.toonMat = toonFor(src, isHalo);
     o.userData.mxPart = mxPart;
-    o.userData.mxMat = createMxMaterial(src, mxPart);
+    o.userData.mxMat = createMxMaterial(src, mxPart, p.head);
     p.toonables.push(o);
     const faceDetail = src.alphaTest > 0 || src.transparent || /eye|mouth|brow|halo/i.test(src.name + " " + o.name);
     if (!faceDetail) p.outlines.push(addOutline(o, src, mxPart));
@@ -676,6 +679,7 @@ function disposePuppet(p) {
     }
   });
   mats.forEach((m) => m.dispose());
+  p.head?.bangs.dispose();
   texs.forEach((t) => t !== gradientMap && !isSharedMxTexture(t) && t.dispose());
 }
 
