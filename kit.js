@@ -48,6 +48,8 @@ const chibi = (el, who, { ex = 1, frame = 'wide' } = {}) => {
     refresh() { paint(el, who, cur, frame); }
   };
   paint(el, who, ex, frame); el.dataset.painted = 1;
+  // 3D表示がオンなら、上のカードに3Dの本人を出す（表情の番号だけを渡す）
+  if (window.S3D && frame === 'wide' && el.closest('.mg-hero')) { try { S3D.hero(el, who, api); const set0 = api.set; api.set = (n, a) => { set0(n, a); S3D.mood(n); }; } catch (e) { console.warn(e); } }
   return api;
 };
 

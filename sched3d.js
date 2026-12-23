@@ -24,7 +24,8 @@ async function fetchBuf(url) {
   try { const c = await caches.open(MODEL_CACHE); await c.put(url, res.clone()); } catch (e) {}
   return res.arrayBuffer();
 }
-const parse = (buf) => new GLTFLoader().parseAsync(buf, "");
+// 画像は data: で読む（通信制限の下でも白くならないように）
+const parse = (buf) => { const l = new GLTFLoader(); l.register((parser) => ({ name: "INLINE_IMAGES", beforeRoot() { const cache = {}; parser.loadImageSource = (i) => (cache[i] ||= (async () => { const d = parser.json.images[i], u8 = new Uint8Array(await parser.getDependency("bufferView", d.bufferView)); let s = ""; for (let k = 0; k < u8.length; k += 8192) s += String.fromCharCode.apply(null, u8.subarray(k, k + 8192)); const im = new Image(); await new Promise((y, n) => { im.onload = y; im.onerror = () => n(new Error("画像 " + i)); im.src = `data:${d.mimeType || "image/png"};base64,${btoa(s)}`; }); const t = new THREE.Texture(im); t.needsUpdate = true; return t; })()).then((t) => { const c = t.clone(); c.needsUpdate = true; return c; }); return null; } })); return l.parseAsync(buf, ""); };
 async function loadFurniture() {
   if (FURN) return;
   const gltf = await parse(await fetchBuf("furniture.glb"));

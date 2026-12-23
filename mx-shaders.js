@@ -8,6 +8,7 @@
 //   - MX Outline    : Distance-adaptive vertex-normal extrusion (using vertex color alpha if present) + per-part anime ink tint
 
 import * as THREE from "three";
+import { strandTexture, hairFlow } from "./st_hair.js";
 
 export const MX_DEFAULTS = {
   lightAzimuth: 32,       // degrees around Y
@@ -45,6 +46,7 @@ export const mxSharedUniforms = {
   uDitherThreshold: { value: MX_DEFAULTS.dither },
   uOutlineScale: { value: MX_DEFAULTS.outlineScale },
   uModelScale: { value: 1.0 },
+  uDetail: { value: 1.0 },   // 髪の描き込み（重い端末では 0 に下げる）
 };
 
 // Default 1x1 white texture for meshes that don't carry a diffuse map.
@@ -102,9 +104,18 @@ varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
 varying vec3 vViewDirWS;
 varying vec4 vScreenPos;
+varying vec3 vRest;
+#ifdef MX_HAIR
+  attribute vec4 aFlow;
+  varying vec4 vFlow;
+#endif
 
 void main() {
+  #ifdef MX_HAIR
+    vFlow = aFlow;
+  #endif
   vMxUv = uv;
+  vRest = position;   // 動く前の位置（髪の流れと前髪の影は、これを基準に描く）
 
   #include <beginnormal_vertex>
   #include <morphnormal_vertex>
@@ -191,6 +202,59 @@ varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
 varying vec3 vViewDirWS;
 varying vec4 vScreenPos;
+varying vec3 vRest;
+
+uniform vec4 uHead;        // 顔の中心(xyz)と顔の半幅(w)。w = 0 のときは描き足しなし
+uniform vec4 uIris;        // 瞳の中心(x,z)と半径(x,z)
+uniform sampler2D uBangs;  // 前髪が顔に落とす影の型
+
+#ifdef MX_HAIR
+#define TAU 6.2831853
+uniform sampler2D uStrand;
+uniform float uDetail;     // 1 = 毛束まで描く / 0 = 濃淡とツヤだけ（重い端末用）
+varying vec4 vFlow;        // 毛の流れ：(cos, sin, 根元からの長さ, 細かさ)
+
+vec4 strand( vec2 p, vec2 dx, vec2 dy ) { return textureGrad( uStrand, p, dx, dy ); }
+
+vec3 paintHair( vec3 base, vec3 N, vec3 V, float lit, out float gloss ) {
+  vec3 h = ( vRest - uHead.xyz ) / uHead.w;
+  float m = max( length( vFlow.xy ), 0.05 ), tip = clamp( m - 1.0, 0.0, 1.0 ), y = vFlow.z; vec2 cs = vFlow.xy / m;
+  float a = atan( cs.y, cs.x ) / TAU;                       // 毛の流れに沿って変わらない値（1まわりで 1）
+  vec2 cx = dFdx( vFlow.xy ) / m, cy = dFdy( vFlow.xy ) / m;
+  float ax = ( cs.x * cx.y - cs.y * cx.x ) / TAU, ay = ( cs.x * cy.y - cs.y * cy.x ) / TAU, yx = dFdx( y ), yy = dFdy( y );
+  float lv = clamp( vFlow.w, -2.0, 3.0 ), l0 = floor( lv ), mx = smoothstep( 0.25, 0.75, lv - l0 ), f0 = exp2( l0 );
+  float ink = max( base.r, max( base.g, base.b ) );
+  vec3 deep = pow( base, vec3( 1.35 ) + 0.9 * ( vec3( 1.0 ) - base ) ) * 0.95;
+  vec3 c = mix( base, deep, 0.10 * smoothstep( 0.2, 3.0, y ) );
+
+  if ( uDetail > 0.01 ) {
+    a += ( strand( vec2( a, y * 0.10 + 0.3 ), vec2( ax, yx * 0.1 ), vec2( ay, yy * 0.1 ) ).r - 0.5 ) * 0.012;
+    vec2 p1 = vec2( 4.0 * f0, 0.050 ), p2 = vec2( 12.0 * f0, 0.044 ), d = vec2( 0.0, 0.37 ), q = vec2( a, y ), gx = vec2( ax, yx ), gy = vec2( ay, yy ), o2 = vec2( 2.0, 1.0 );
+    vec4 A = mix( strand( q * p1, gx * p1, gy * p1 ), strand( q * p1 * o2, gx * p1 * o2, gy * p1 * o2 ), mx );
+    vec4 B = mix( strand( q * p2 + d, gx * p2, gy * p2 ), strand( q * p2 * o2 + d, gx * p2 * o2, gy * p2 * o2 ), mx );
+    c = mix( c, deep, ( smoothstep( 0.30, 0.95, A.r ) * 0.38 + smoothstep( 0.30, 0.90, B.g ) * 0.36 ) * uDetail );
+    c = mix( c, min( base * 1.05 + 0.04, vec3( 1.0 ) ), smoothstep( 0.55, 0.10, B.g ) * 0.6 * uDetail );
+    c = mix( c, deep * deep * 0.85 + deep * 0.10, clamp( A.b * 0.95 + B.a * 0.62, 0.0, 0.85 ) * uDetail );
+  }
+  // 毛先：光が少し抜けたように明るく、色を残して薄くする
+  float through = tip * tip * ( 0.55 + 0.45 * lit );
+  c = mix( c, mix( min( base * 1.10 + 0.05 * ink, vec3( 1.0 ) ), uRimColor, 0.16 * ink ), through * 0.55 );
+
+  // 天使の輪：頭の丸みに沿った帯。上下の端は毛束ごとにギザギザにし、見る向きで少しずれる
+  float r = length( h.xy ), lat = atan( h.z - 0.10, r );
+  gloss = 0.0;
+  if ( lat > 0.2 && r < 1.75 ) {
+    float az = atan( h.x, -h.y ) / TAU, e = fwidth( lat ) + 0.012; vec2 z = vec2( 0.0 );
+    float jag = strand( vec2( az * 11.0, 0.21 ), z, z ).r * 0.6 + strand( vec2( az * 5.0, 0.71 ), z, z ).g * 0.4;
+    float half0 = 0.035 + 0.085 * jag, dl = lat - 0.62 - V.y * 0.10 - ( jag - 0.5 ) * 0.16, face = dot( N, V );
+    float ring = smoothstep( -half0 - e, -half0 + e, dl ) * ( 1.0 - smoothstep( half0 * 0.6 - e, half0 * 0.6 + e * 2.0, dl ) );
+    ring *= smoothstep( 0.30, 0.62, face ) * smoothstep( 0.16, 0.40, jag );
+    c = mix( c, deep, smoothstep( 0.16, 0.0, abs( dl + half0 + 0.03 ) ) * ( 1.0 - ring ) * smoothstep( 0.3, 0.7, face ) * 0.22 );
+    gloss = ring * ( 0.35 + 0.65 * lit );
+  }
+  return c;
+}
+#endif
 
 void main() {
   vec4 albedo = texture2D( uMainTex, vMxUv );
@@ -217,6 +281,18 @@ void main() {
     vec3 baseColor = albedo.rgb * uTint * uCodeMultiplyColor + uCodeAddColor;
     finalRgb = baseColor * uGrayBrightness;
   } else if ( uPartMode == 3 ) {
+    // 前髪とまぶたの影で、白目の上側をほんのり落とす
+    if ( uHead.w > 0.0 ) { vec3 h = ( vRest - uHead.xyz ) / uHead.w; float s = texture2D( uBangs, vec2( h.x + 0.15 * h.y, h.z + 0.5 * h.y ) / 2.4 + 0.5 ).r; albedo.rgb *= mix( vec3( 1.0 ), vec3( 0.80, 0.74, 0.88 ), s * 0.5 );
+      // 瞳のうるみ：上を深く、下に光をためて、小さな映り込みを1つ
+      if ( uIris.z > 0.0 ) {
+        float side = vRest.x < uHead.x ? -1.0 : 1.0; vec2 d = vec2( ( vRest.x - uHead.x ) - side * uIris.x, vRest.z - uIris.y ) / uIris.zw;
+        float rr = length( d ), in0 = 1.0 - smoothstep( 0.86, 1.0, rr ), ink = in0 * ( 1.0 - smoothstep( 0.72, 0.92, min( albedo.r, min( albedo.g, albedo.b ) ) ) );
+        albedo.rgb *= mix( 1.0, 0.80, ink * smoothstep( 0.05, 0.85, d.y ) );
+        float pool = ( 1.0 - smoothstep( 0.42, 0.80, length( ( d - vec2( 0.0, -0.40 ) ) * vec2( 0.95, 1.5 ) ) ) ) * ink;
+        albedo.rgb = mix( albedo.rgb, min( albedo.rgb * 1.5 + 0.10, vec3( 1.0 ) ), pool * 0.55 );
+        float dotl = length( ( d - vec2( 0.42 + V.x * 0.10, -0.46 ) ) * vec2( 0.85, 1.0 ) );
+        albedo.rgb = mix( albedo.rgb, vec3( 1.0 ), ( 1.0 - smoothstep( 0.11, 0.17, dotl ) ) * in0 * 0.85 );
+      } }
     // MX_C-EyeMouth: unshaded by cel shadows so eyes & mouths stay bright and readable
     vec3 tinted = uLightColor * albedo.rgb * uTint;
     vec3 adjusted = tinted * uCodeMultiplyColor + uCodeAddColor;
@@ -245,10 +321,23 @@ void main() {
 
     float brightness = smoothstep( threshold, threshold + sharpness, (dotResult + 1.0) * 0.5 );
     vec3 shadeTint = brightness * uTint + abs( 1.0 - brightness ) * shadowTint;
+    float gloss = 0.0;
+    if ( uHead.w > 0.0 ) {
+      #ifdef MX_HAIR
+        albedo.rgb = paintHair( albedo.rgb, N, V, brightness, gloss );
+      #endif
+      if ( uPartMode == 1 ) {
+        // 前髪の影：肌の色のまま、少し赤みを足して落とす
+        vec3 h = ( vRest - uHead.xyz ) / uHead.w;
+        float s = texture2D( uBangs, vec2( h.x + 0.15 * h.y, h.z + 0.5 * h.y ) / 2.4 + 0.5 ).r;
+        shadeTint *= mix( vec3( 1.0 ), vec3( 0.94, 0.72, 0.70 ), smoothstep( 0.15, 0.85, s ) * 0.55 * step( h.y, 0.35 ) * smoothstep( -0.42, -0.02, h.z ) );
+      }
+    }
     vec3 tintedAlbedo = uLightColor * albedo.rgb * shadeTint;
+    tintedAlbedo = mix( tintedAlbedo, uLightColor * mix( albedo.rgb, vec3( 1.0 ), mix( 0.26, 0.84, smoothstep( 0.05, 0.55, dot( albedo.rgb, vec3( 0.3, 0.6, 0.1 ) ) ) ) ), gloss * 0.80 );   // 暗い髪ではツヤも控えめに
 
     vec3 specContrib = vec3( 0.0 );
-    if ( uPartMode == 2 && uHairSpecLeveler > 0.001 ) {
+    if ( uPartMode == 2 && uHead.w <= 0.0 && uHairSpecLeveler > 0.001 ) {
       // MX_C-Hair angel-ring specular band (MozziDog _SpecDirMultiplier / _SpecTopArea cutout)
       vec3 specDir = normalize( vec3( L.x * 0.32, 1.25, L.z * 0.32 + 0.12 ) );
       float specRaw = pow( clamp( dot( N, specDir ), 0.0, 1.0 ), 12.0 );
@@ -355,7 +444,10 @@ void main() {
   vec3 albedo = texture2D( uMainTex, vMxUv ).rgb;
   // Blend base outline ink with a darkened, slightly warmed version of the surface albedo
   // so every student's hair/clothes get natural anime-colored ink lines.
-  vec3 inkFromAlbedo = albedo * vec3( 0.44, 0.36, 0.38 );
+  // 同じ色みのまま濃くする（灰色の太線に見えないように）
+  float top = max( max( albedo.r, albedo.g ), max( albedo.b, 0.02 ) );
+  vec3 hue = pow( albedo / top, vec3( 2.6 ) );
+  vec3 inkFromAlbedo = hue * mix( 0.05, 0.36, top ) * vec3( 0.98, 0.74, 0.80 );
   vec3 outColor = mix( uOutlineColor, inkFromAlbedo, uAlbedoTintMix );
   gl_FragColor = vec4( outColor, 1.0 );
   #include <colorspace_fragment>
@@ -375,7 +467,7 @@ const PART_MODE_ID = {
  * Create a Three.js ShaderMaterial implementing MozziDog's _MX/MX_C-* shader
  * for the classified mesh part.
  */
-export function createMxMaterial(srcMat, part) {
+export function createMxMaterial(srcMat, part, head = null) {
   const mode = PART_MODE_ID[part] ?? 0;
   const isHalo = part === "halo";
   const isEyebrow = part === "eyebrow";
@@ -386,13 +478,18 @@ export function createMxMaterial(srcMat, part) {
     name: `MX_${part}_${srcMat.name || "mat"}`,
     vertexShader: MX_VERTEX_SHADER,
     fragmentShader: MX_FRAGMENT_SHADER,
-    defines: isTransparent ? {} : { MX_OPAQUE: "" },
+    defines: { ...(isTransparent ? {} : { MX_OPAQUE: "" }), ...(head && part === "hair" ? { MX_HAIR: "" } : {}) },
     uniforms: {
       uMainTex: { value: srcMat.map ?? WHITE_TEX },
       uBaseColor: { value: srcMat.color?.clone() ?? new THREE.Color(1, 1, 1) },
       uAlphaTest: { value: alphaTest },
       uOpacity: { value: srcMat.opacity ?? 1.0 },
       uPartMode: { value: mode },
+      uStrand: { value: head && part === "hair" ? strandTexture() : null },
+      uDetail: mxSharedUniforms.uDetail,
+      uHead: { value: head ? head.at : new THREE.Vector4() },
+      uIris: { value: head ? head.iris : new THREE.Vector4() },
+      uBangs: { value: head ? head.bangs : WHITE_TEX },
       uZCorrection: { value: isEyebrow ? MX_EYEBROW_PULL : 0.0 },
       uModelScale: mxSharedUniforms.uModelScale,
 
@@ -433,21 +530,21 @@ export function createMxOutlineMaterial(mesh, srcMat, part) {
 
   const presets = {
     face: {
-      width: 0.032,
-      color: srgbColor(0.68, 0.45, 0.38),
-      albedoMix: 0.25,
+      width: 0.022,
+      color: srgbColor(0.72, 0.46, 0.40),
+      albedoMix: 0.2,
       zCorr: 0.0002,
     },
     hair: {
-      width: 0.052,
+      width: 0.030,
       color: srgbColor(0.28, 0.22, 0.25),
-      albedoMix: 0.72,
+      albedoMix: 0.94,
       zCorr: 0.00035,
     },
     body: {
-      width: 0.05,
-      color: srgbColor(0.24, 0.22, 0.25),
-      albedoMix: 0.48,
+      width: 0.030,
+      color: srgbColor(0.40, 0.29, 0.34),
+      albedoMix: 0.7,
       zCorr: 0.00015,
     },
   };
@@ -473,6 +570,44 @@ export function createMxOutlineMaterial(mesh, srcMat, part) {
 
   mat.userData.isMxOutline = true;
   return mat;
+}
+
+/**
+ * 頭の位置と、前髪が顔に落とす影の型を作る（モデルを読むときに1回だけ）。
+ * どのモデルも、動く前は z が上・-y が正面。
+ */
+export function readHead(meshes) {
+  const of = (part) => meshes.filter((m) => m.geometry?.index && classifyMxPart(m, m.material) === part);
+  const faces = of("face"), hairs = of("hair"); if (!faces.length || !hairs.length) return null;
+  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (const m of faces) { const p = m.geometry.attributes.position, ix = m.geometry.index; for (let i = 0; i < ix.count; i++) { const v = ix.getX(i), q = [p.getX(v), p.getY(v), p.getZ(v)]; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); } } }
+  const w = (hi[0] - lo[0]) / 2, c = [(lo[0] + hi[0]) / 2, lo[1] + w * 1.1, (lo[2] + hi[2]) / 2], S = 256;
+  let a = new Float32Array(S * S);
+  const at = (p, v) => { const x = (p.getX(v) - c[0]) / w, y = (p.getY(v) - c[1]) / w, z = (p.getZ(v) - c[2]) / w; return [((x + 0.15 * y) / 2.4 + 0.5) * S, ((z + 0.5 * y) / 2.4 + 0.5) * S, y]; };
+  for (const m of hairs) {
+    const p = m.geometry.attributes.position, ix = m.geometry.index;
+    for (let i = 0; i < ix.count; i += 3) {
+      const A = at(p, ix.getX(i)), B = at(p, ix.getX(i + 1)), C = at(p, ix.getX(i + 2)); if (A[2] + B[2] + C[2] > -1.2) continue;
+      const D = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]); if (Math.abs(D) < 1e-6) continue;
+      const x0 = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))), x1 = Math.min(S - 1, Math.ceil(Math.max(A[0], B[0], C[0]))), y0 = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))), y1 = Math.min(S - 1, Math.ceil(Math.max(A[1], B[1], C[1])));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const u = ((x + 0.5 - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (y + 0.5 - A[1])) / D, v = ((B[0] - A[0]) * (y + 0.5 - A[1]) - (x + 0.5 - A[0]) * (B[1] - A[1])) / D; if (u >= -0.01 && v >= -0.01 && u + v <= 1.01) a[y * S + x] = 1; }
+    }
+  }
+  for (let n = 0; n < 2; n++) for (const d of [1, S]) { const b = new Float32Array(S * S); for (let i = 2 * d; i < S * S - 2 * d; i++) b[i] = (a[i - 2 * d] + a[i - d] + a[i] + a[i + d] + a[i + 2 * d]) / 5; a = b; }
+  const bangs = new THREE.DataTexture(Uint8Array.from(a, (v) => v * 255), S, S, THREE.RedFormat); bangs.minFilter = bangs.magFilter = THREE.LinearFilter; bangs.needsUpdate = true;
+  // 瞳：絵が大きく貼られている面だけを拾う（白目やまつ毛は1色なので外れる）
+  const e = [1e9, 1e9, -1e9, -1e9];
+  for (const m of of("eyemouth")) {
+    if (/^mouth/i.test(m.name) || /mouth_\d/i.test(m.material.name)) continue; const p = m.geometry.attributes.position, uv = m.geometry.attributes.uv, ix = m.geometry.index;
+    for (let i = 0; i < ix.count; i += 3) {
+      const v = [0, 1, 2].map((k) => ix.getX(i + k)), us = v.map((k) => uv.getX(k)), vs = v.map((k) => uv.getY(k));
+      if (Math.max(...us) - Math.min(...us) + Math.max(...vs) - Math.min(...vs) < 0.2) continue;
+      for (const k of v) { const x = p.getX(k) - c[0], z = p.getZ(k); if (x <= 0) continue; e[0] = Math.min(e[0], x); e[1] = Math.min(e[1], z); e[2] = Math.max(e[2], x); e[3] = Math.max(e[3], z); }
+    }
+  }
+  const iris = e[2] > e[0] && e[2] - e[0] < w * 0.6 ? new THREE.Vector4((e[0] + e[2]) / 2, (e[1] + e[3]) / 2, (e[2] - e[0]) / 2, (e[3] - e[1]) / 2) : new THREE.Vector4();
+  const head = new THREE.Vector4(c[0], c[1], c[2], w); for (const m of hairs) hairFlow(m, head);
+  return { at: head, bangs, iris };
 }
 
 export function isSharedMxTexture(tex) {

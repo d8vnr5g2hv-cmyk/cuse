@@ -239,6 +239,7 @@ const localActions = raw => {
   if (/(した|行った|終わった|帰った|帰宅|出勤)$/.test(text) && text.length <= 20) return [{ type: 'log_add', kind: 'act', text: clean(w.title || text), time: timeOf() }];
   const rp = parseRepeat(text), du = parseDue(rp.s);
   if (rp.r || du.due) return [{ type: 'todo_add', text: clean(du.s) || text, due: du.due || (rp.r ? today() : null), repeat: rp.r }];
+  if (!w.time && /(疲|つか|つら|しんど|だる|眠|ねむ|嬉|うれし|楽し|たのし|むかつ|悲し|寂し|さみし|嫌|いや|最悪|最高|暑|寒|ひま|暇)/.test(text)) return null;   // 気持ちの話は予定にしない
   if (w.date || w.time) return [{ type: 'event_add', title: w.title || text, date: w.date || today(), time: w.time || '' }];
   return null;
 };
@@ -268,7 +269,7 @@ const applyAction = a => {
     S.money.push({ id, date: a.date || today(), amount: Math.round(a.amount), cat, text: a.text || cat, at: Date.now(), acct: window.Money ? Money.defAcct() : undefined }); save('money');
     undoMap.set(id, () => { S.money = S.money.filter(x => x.id !== id); save('money'); });
     setTimeout(scoldCheck, 600);
-    return { id, k: 'MONEY', label: `${a.text || cat} ${yen(a.amount)}（${cat}）` };
+    return { id, k: 'MONEY', n: Math.round(a.amount), label: `${a.text || cat} ${yen(a.amount)}（${cat}）` };
   }
   if (a.type === 'todo_done' && a.match) {
     const t = S.todos.find(x => !x.done && x.text.includes(a.match)); if (!t) return null;
@@ -337,17 +338,19 @@ const renderStatus = () => {
 // 話し相手の切り替え
 const renderPicker = () => {
   const duty = dutyFor();
-  $('picker').innerHTML = CHAR_ORDER.map(id => `<button class="pk${id === homeChar ? ' on' : ''}" data-id="${id}"><span class="dt">${id === duty ? 'TODAY' : ''}</span><img src="${avatarSrc(id)}" alt=""><span>${CHARS[id].name}</span></button>`).join('');
+  $('picker').innerHTML = CHAR_ORDER.map(id => `<button class="pk${id === homeChar ? ' on' : ''}" data-id="${id}"><span class="dt">${id === duty ? 'TODAY' : ''}</span><img src="${avatarSrc(id)}" alt=""><span>${CHARS[id].name}</span></button>`).join('') + `<button class="pkroom" data-pkroom>${CHARS[homeChar].room}（メモロビ）へ ›</button>`;
 };
 $('avBtn').onclick = e => { e.stopPropagation(); renderPicker(); $('picker').classList.toggle('on'); };
+$('avName').parentElement.addEventListener('click', e => { if (!document.body.classList.contains('s3on')) return; e.stopPropagation(); renderPicker(); $('picker').classList.toggle('on'); });
 $('picker').addEventListener('click', e => {
+  if (e.target.closest('[data-pkroom]')) { $('picker').classList.remove('on'); openRoom(homeChar); return; }
   const b = e.target.closest('.pk'); if (!b) return;
   switchPartner(b.dataset.id); $('picker').classList.remove('on');
 });
 document.addEventListener('click', e => { if (!e.target.closest('#picker') && !e.target.closest('#avBtn')) $('picker').classList.remove('on'); });
 const switchPartner = id => {
   homeChar = id; S.meta.partner = id; save('meta');
-  setAvatar(); ensureThread(id); renderChat();
+  setAvatar(); ensureThread(id); renderChat(); s3('partner', { id });
 };
 
 // チャット
@@ -411,35 +414,42 @@ const morningCheck = () => {
   pushMsg(duty, { role: 'ai', text: lines.join('\n'), morning: true, at: Date.now() });
 };
 
+// 3D（st3d.js）への知らせ。読み込めていないときは何もしない
+const s3 = (t, d) => { try { window.S3D && S3D.ev(t, d); } catch (e) { console.warn(e); } };
+const CRISIS = /死にたい|消えたい|自殺|死のう|リスカ|自傷/, CRISIS_REPLY = '……先生。話してくれて、ありがとう。それは、ひとりで抱えないでほしい。いま危ないと感じるなら、119番か、近くの人にすぐ連絡して。信頼できる人や相談窓口にも、どうか話してみて。私はちゃんと聞いてるから。';
+
 // 送信
 let busy = false;
 $('composer').addEventListener('submit', async e => {
   e.preventDefault();
   const text = $('msg').value.trim(); if (!text || busy) return;
   $('msg').value = ''; const id = homeChar;
-  addMsg(id, { role: 'me', text, at: Date.now() });
+  addMsg(id, { role: 'me', text, at: Date.now() }); s3('me', { text });
   busy = true; setWorking(true);
   const typing = document.createElement('div'); typing.className = 'msg ai typing'; typing.innerHTML = '<i></i><i></i><i></i>';
   setTimeout(() => { if (busy) { chatEl.appendChild(typing); scrollDown(); } }, 250);
-  let reply = '', acts = [];
+  let reply = '', acts = [], emo = '', local = false;
   try {
     if (gasOn()) {
       const hist = thread(id).filter(m => m.text && !m.type).slice(-13, -1).map(m => ({ role: m.role === 'me' ? 'user' : 'assistant', text: m.text }));
       const r = await callGas({ mode: 'chat', char: id, name: CHARS[id].name, persona: CHARS[id].persona, profile: USER_PROFILE, context: contextText(), history: hist, text });
-      reply = r.reply || ''; acts = (r.actions || []).map(applyAction).filter(Boolean);
+      reply = r.reply || ''; emo = r.emo || ''; acts = (r.actions || []).map(applyAction).filter(Boolean);
     } else {
       await new Promise(r => setTimeout(r, 900 + Math.random() * 600));
-      const la = localActions(text);
-      if (la) { acts = la.map(applyAction).filter(Boolean); reply = pick(CHARS[id].lines.saved); }
+      const la = localActions(text); local = true;
+      if (CRISIS.test(text)) { reply = CRISIS_REPLY; emo = 'worry'; }
+      else if (la) { acts = la.map(applyAction).filter(Boolean); reply = pick(CHARS[id].lines.saved); }
       else reply = pick(CHARS[id].lines.reply);
     }
   } catch (err) {
-    const la = localActions(text);
+    const la = CRISIS.test(text) ? null : localActions(text); local = true;
     if (la) acts = la.map(applyAction).filter(Boolean);
-    reply = acts.length ? pick(CHARS[id].lines.saved) : pick(CHARS[id].lines.reply);
+    reply = CRISIS.test(text) ? CRISIS_REPLY : acts.length ? pick(CHARS[id].lines.saved) : pick(CHARS[id].lines.reply); if (CRISIS.test(text)) emo = 'worry';
     toast('Claudeにつながらなかったので簡易モードで返事しました', false);
   }
   typing.remove(); setWorking(false); busy = false;
+  const buy = local && acts.find(a => a.k === 'MONEY'); if (buy && window.S3D && S3D.on) reply = S3D.moneyLine(id, buy.n);
+  if (id === homeChar) s3('reply', { text: reply || '……', emo, acts, me: text });
   if (reply) addMsg(id, { role: 'ai', text: reply, at: Date.now() });
   if (acts.length) { addMsg(id, { type: 'acts', acts, at: Date.now() }); refreshAll(); }
 });
@@ -447,7 +457,8 @@ $('composer').addEventListener('submit', async e => {
 // ===== 画面切替 =====
 const show = id => {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
-  if (id === 'home') { setAccent(homeChar); renderStatus(); renderChat(); Snd.playBgm(BGM.home, 1.2); }
+  if (id === 'home') { setAccent(homeChar); renderStatus(); renderChat(); s3('show', { id }); if (!(window.S3D && S3D.on && S3D.homeBgm())) Snd.playBgm(BGM.home, 1.2); }
+  else s3('show', { id });
   if (id === 'diary') Snd.playBgm(BGM.home, 1.2);
   if (id !== 'room') { $('lobbyV').pause(); hideBubble(); Snd.stopVoice(); }
   if (id !== 'sched' && typeof S3 !== 'undefined' && S3) S3.stop();
@@ -463,6 +474,7 @@ const setLobby = (i, fade) => {
   const go = () => { $('lobbySkel').classList.remove('gone'); V.poster = lob.poster; V.src = lob.src; V.load(); V.play().catch(() => {}); V.classList.remove('fading'); };
   if (fade && V.src) { V.classList.add('fading'); setTimeout(go, 350); } else go();
   [...$('outfit').children].forEach((b, k) => b.classList.toggle('on', k === roomState(roomChar).outfit));
+  $('liveBtn').hidden = !lob.live; $('liveBtn').dataset.href = lob.live || '';
   const bg = BGM[roomChar]; if (bg) Snd.playBgm(bg[roomState(roomChar).outfit] || bg[0], 1.2);
 };
 V.addEventListener('loadeddata', () => $('lobbySkel').classList.add('gone'));
@@ -479,6 +491,8 @@ const openRoom = id => {
   setTimeout(() => talk('greet'), 700);
 };
 $('backBtn').onclick = () => show('home');
+// 触れるメモロビ（コードで動く版）へ
+$('liveBtn').onclick = e => { e.stopPropagation(); Snd.stopVoice(); location.href = $('liveBtn').dataset.href; };
 
 let bubT;
 const speak = (text, hold) => {
@@ -1221,9 +1235,9 @@ const postCard = p => {
 };
 // ===== 自撮り（3Dで撮った写真を投稿に付ける） =====
 const SELFIE_TAG = { meal: '#ごはん', bath: '#お風呂', sleep: '#おやすみ', game: '#ゲーム中', study: '#集中', clean: '#おそうじ', out: '#おでかけ', free: '#ひとやすみ' };
-const selfieCat = ts => { const c = curBlock(new Date(ts)).cat; return c === 'none' || c === 'prep' ? 'free' : c; };
+const selfieCat = ts => { const c = curBlock(new Date(ts)).cat; return c === 'none' || c === 'prep' || c === 'bath' ? 'free' : c; };
 const SELFIE = { mem: {}, busy: false, db: null };
-const idb = () => SELFIE.db ||= new Promise((res, rej) => { try { const r = indexedDB.open('cuse-selfie', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
+const idb = () => SELFIE.db ||= new Promise((res, rej) => { try { const r = indexedDB.open('cuse-selfie2', 1)   /* 0.15：白く写っていた写真を撮り直す */; r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
 const idbGet = async k => { try { const db = await idb(); return await new Promise(r => { const q = db.transaction('s').objectStore('s').get(k); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); } catch (e) { return null; } };
 const idbSet = async (k, v) => { try { const db = await idb(); db.transaction('s', 'readwrite').objectStore('s').put(v, k); } catch (e) {} };
 const fillSelfies = async () => {
@@ -1236,7 +1250,7 @@ const fillSelfies = async () => {
       if (!url) {
         if ($('sched').classList.contains('on')) break;
         if (!S3) { try { S3 = await import('./sched3d.js?v=0.8.0'); S3.mount($('schedCv')); S3.onTapChar(() => scBubble(schedLine(dutyFor(), curBlock().cat))); } catch (e) { break; } }
-        url = await S3.snapshot(p.selfie, p.char, (SCHED_OUTFIT[p.selfie] || {})[p.char], (parseInt(id.slice(-4), 36) % 1000) / 1000);
+        url = await S3.snapshot(p.selfie === 'bath' ? 'free' : p.selfie, p.char, p.selfie === 'bath' ? undefined : (SCHED_OUTFIT[p.selfie] || {})[p.char], (parseInt(id.slice(-4), 36) % 1000) / 1000);
         if (!url) break;
         scShown = null; idbSet(id, url);
       }
@@ -1438,6 +1452,7 @@ $('icFile').onchange = () => {
 };
 renderTiles();
 
+const openTile = act => { if (act === 'kitchen') openKitchen(); if (act === 'money') Money.open(); if (act === 'service') Service.open(); };
 $('drawer').addEventListener('click', async e => {
   const rb = e.target.closest('[data-room]'); if (rb) { drawer(false); openRoom(rb.dataset.room); return; }
   const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
@@ -1562,7 +1577,7 @@ setInterval(() => { if ($('diary').classList.contains('on')) renderDiary(); }, 3
   const go = () => {
     Snd.unlock();
     $('splash').classList.add('go'); setTimeout(() => { $('splash').style.display = 'none'; }, 800);
-    setAccent(homeChar);
+    setAccent(homeChar); s3('start');
   };
   // ゲームから戻ってきたときは、スプラッシュを出さずに GAME を開く
   if (location.hash === '#game') {
@@ -1570,6 +1585,14 @@ setInterval(() => { if ($('diary').classList.contains('on')) renderDiary(); }, 3
     $('splash').style.display = 'none'; setAccent(homeChar);
     document.addEventListener('pointerdown', () => Snd.unlock(), { once: true, capture: true });
     document.addEventListener('DOMContentLoaded', () => window.Game && Game.open());
+    return;
+  }
+  // 触れるメモロビから戻ったら、その生徒の部屋へ
+  const rm = location.hash.match(/^#room-(\w+)$/);
+  if (rm && CHARS[rm[1]]) {
+    history.replaceState(null, '', location.pathname); $('splash').style.display = 'none';
+    document.addEventListener('pointerdown', () => Snd.unlock(), { once: true, capture: true });
+    document.addEventListener('DOMContentLoaded', () => openRoom(rm[1]));
     return;
   }
   $('splash').addEventListener('click', go, { once: true });
@@ -1581,7 +1604,7 @@ setAvatar(); renderStatus(); renderChat(); checkReplies();
 // 天気を少しだけ待ってから朝のひとこと（つながらなくても2.5秒で進む）
 Promise.race([loadWeather(), new Promise(r => setTimeout(r, 2500))]).then(() => {
   const before = S.meta.morning; morningCheck(); genFeed(); bedtimeCheck(); setTimeout(lunchCheck, 3000);
-  if (S.meta.morning !== before) { setAvatar(); renderChat(); }
+  if (S.meta.morning !== before) { setAvatar(); renderChat(); s3('partner', { id: homeChar }); }
   renderStatus();
 });
 setInterval(renderStatus, 60000);
@@ -1590,6 +1613,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { lu
 addEventListener('resize', renderPeek);
 // 管理画面（security.js など）から使う道具
 const lastBackupText = () => { const t = store.get('lastBackup', 0); if (!t) return 'まだ取っていません'; const d = Math.floor((Date.now() - t) / 864e5); return d ? `${d}日前` : '今日'; };
-window.CUSE = Object.freeze({ kit: () => S.kit, kitShopList: () => shopList(), renderKitchen: () => renderKitchen(), kitMade: i => kitMade(i), toast, show, pwAsk, bkOut, lastBackupText, moneyList: () => S.money, saveMoney: () => { save('money'); renderPeek(); }, renderStatus, guessCat });
+// 3Dとチラシから使う道具（パスワードの金庫には触れない）
+const S3API = {
+  partner: () => homeChar, chars: () => CHARS, petals, actsEl, openTile, unlockWait: f => setTimeout(f, 450),
+  events: () => S.events, todos: () => S.todos, refresh: () => { renderStatus(); renderPeek(); if ($('home').classList.contains('on')) renderChat(); },
+  todoDone: id => { const t = S.todos.find(x => x.id === id); if (t && !t.done) completeTodo(t); },
+  todoMove: id => { const t = S.todos.find(x => x.id === id); if (t) { t.due = ymd(addDays(new Date(), 1)); save('todos'); } },
+  shop: () => { const d = kDay(); return shopList().map(x => ({ name: x.name, qty: x.qty, from: x.from, on: d.bought.includes(x.name) })); },
+  buy: (name, on) => { const d = kDay(), i = d.bought.indexOf(name), st = S.kit.staples.find(x => x.name === name); if (on && i < 0) { d.bought.push(name); if (st) { st.was = st.lv; st.lv = 2; } } if (!on && i >= 0) { d.bought.splice(i, 1); if (st && st.was != null) { st.lv = st.was; delete st.was; } } saveKit(); },
+};
+window.CUSE = Object.freeze({ ...S3API, kit: () => S.kit, kitShopList: () => shopList(), renderKitchen: () => renderKitchen(), kitMade: i => kitMade(i), toast, show, pwAsk, bkOut, lastBackupText, moneyList: () => S.money, saveMoney: () => { save('money'); renderPeek(); }, renderStatus, guessCat });
+window.BGM = BGM; window.VOICES = VOICES;
 window.__cuse = { setSnap: s => setSnap(s), show: id => show(id), S, pwAsk, UPD };
 })();

@@ -272,5 +272,8 @@ const tileText = () => {
   const rv = act.filter(isReview).length; if (rv) return `見直し候補 ${rv}件`;
   const mon = Ledger.subs().reduce((a, s) => a + s.monthly, 0); const t = `月${yen(mon)}・${Ledger.subs().length}件`; return t.length <= 11 ? t : `月${yen(mon)}`;
 };
-window.Service = Object.freeze({ open, tileText, isReview });
+// お知らせのチラシ用：月末の棚卸し
+const stock = () => { const m = stockMonth(); return { season: inSeason(), month: m, list: pending(m).map(s => ({ id: s.id, name: s.name, price: Math.round(Ledger.monthly(s)), kind: label(KINDS, s.kind), icon: Ledger.iconHTML(s, 34) })) }; };
+const reply = (id, ans) => { const s = Ledger.get(id); if (s) Ledger.update(id, { checks: { ...(s.checks || {}), [stockMonth()]: ans } }); };
+window.Service = Object.freeze({ stock, reply, open, tileText, isReview });
 })();

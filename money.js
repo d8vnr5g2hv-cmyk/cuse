@@ -482,5 +482,13 @@ const tileText = () => {
   const p = plan(); return `今日あと${yen(p.todayLeft)}`;
 };
 const statusText = () => load().setupAt ? { label: '残高', value: yen(total()), neg: total() < 0 } : null;
-window.Money = Object.freeze({ open, tileText, statusText, defAcct: () => load().def, tick, addWant: (name, amount, from) => { load().wants.push({ id: uid(), name, amount: amount || 0, must: false, date: '', from: from || '' }); save(); } });
+// お知らせのチラシ用：近い支払い・払った・金額の直し
+const dues = (n = 3) => { const w = load(), t = today(), to = addD(t, n), nm = k => k ? acct(k).name : '';
+  const a = w.owe.filter(o => !o.done && o.kind !== 'lend' && o.due && o.due <= to).map(o => ({ kind: 'owe', id: o.id, name: o.name, amount: o.amount, due: o.due, left: days(t, o.due), late: Math.max(0, -days(t, o.due)), acct: nm(o.acct) }));
+  const b = w.setupAt ? upcoming(addD(t, 1), to).map(u => ({ kind: u.kind, id: u.id, name: u.name, amount: u.amount, due: u.date, left: days(t, u.date), late: 0, acct: nm(u.acct) })) : [];
+  return a.concat(b).sort((x, y) => x.due.localeCompare(y.due)); };
+const short = () => { const to = addD(today(), 7); return forecast().filter(f => f.date <= to).map(f => ({ acct: f.acct.name, date: f.date, name: f.name, short: f.short })); };
+const payOwe = id => { const w = load(), o = w.owe.find(z => z.id === id); if (!o || o.done) return; o.done = true; o.doneAt = Date.now(); items().push({ id: uid(), date: today(), amount: o.amount, cat: o.split || o.kind === 'borrow' ? '交際' : 'その他', text: o.name, at: Date.now(), acct: o.acct || w.def }); saveItems(); save(); };
+const setAmt = (kind, id, n) => { const w = load(); if (kind === 'owe') { const o = w.owe.find(z => z.id === id); if (o) o.amount = n; } else if (kind === 'fixed') { const f = w.fixed.find(z => z.id === id); if (f) f.amount = n; } else if (kind === 'sub' && window.Ledger) Ledger.update(id, { price: n }); save(); };
+window.Money = Object.freeze({ dues, short, payOwe, setAmt, open, tileText, statusText, defAcct: () => load().def, tick, addWant: (name, amount, from) => { load().wants.push({ id: uid(), name, amount: amount || 0, must: false, date: '', from: from || '' }); save(); } });
 })();

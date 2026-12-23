@@ -71,8 +71,12 @@ const Snd = (() => {
     return true;
   };
 
+  // 声の大きさ（3Dの口の動きに使う）
+  let an = null, wave = null;
+  const level = () => { if (!ctx || !voiceNode) return 0; if (!an) { an = ctx.createAnalyser(); an.fftSize = 512; wave = new Uint8Array(512); voiceGain.connect(an); } an.getByteTimeDomainData(wave); let s = 0; for (const v of wave) s += Math.abs(v - 128); return s / 512 / 128; };
+
   return {
-    unlock, playBgm, stopBgm, playVoice, stopVoice, load,
+    level, unlock, playBgm, stopBgm, playVoice, stopVoice, load,
     get ready() { return !!ctx && ctx.state === 'running'; },
     get ctx() { init(); return ctx; },
     get out() { init(); return master; },
